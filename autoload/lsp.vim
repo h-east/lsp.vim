@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.052'
+const VERSION = '0.2.053'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0
@@ -66,6 +66,7 @@ const DEFAULTS = {
   workspace_diagnostics: false,
   diagnostics_in_insert: false,
   will_save: true,
+  location_list: false,
   hover_format: 'plaintext',
   hover_popup: {},
   menu_popup: {},
@@ -3185,9 +3186,8 @@ export def Outline()
         util.WarningMsg('the server found no symbols here')
         return
       endif
-      setloclist(0, [], ' ', {title: 'LSP symbols in this file',
-        items: items, quickfixtextfunc: util.ListText})
-      lopen
+      util.ShowList(Setting('location_list'), 'LSP symbols in this file',
+        items)
     })
 enddef
 
@@ -4373,7 +4373,7 @@ export def Diagnostics()
     util.WarningMsg('no server for this buffer')
     return
   endif
-  diag.ToLocList(bufnr('%'))
+  diag.ToList(bufnr('%'), Setting('location_list'))
 enddef
 
 # The workspace pull runs on its own; this is what shows what it has

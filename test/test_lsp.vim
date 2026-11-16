@@ -110,7 +110,7 @@ def g:Test_diagnostics_reach_the_location_list()
   'a sign should be placed')
 
   LspDiag
-  var items = getloclist(0)
+  var items = getqflist()
   assert_equal(2, len(items), 'the report and what it points at')
   assert_equal(3, items[0].lnum)
   assert_equal(5, items[0].col)
@@ -118,7 +118,7 @@ def g:Test_diagnostics_reach_the_location_list()
   assert_equal('[test] a warning', items[0].text)
   assert_equal(1, items[1].lnum)
   assert_equal('  declared here', items[1].text)
-  lclose
+  cclose
 enddef
 
 # The server may report in any order; the list is in the order of the lines
@@ -148,9 +148,9 @@ def g:Test_the_list_is_in_the_order_of_the_lines()
   LspDiag
   assert_equal([[1, 5, 'first'], [1, 8, 'second'], [3, 5, 'third'],
     [2, 1, '  declared here']],
-    getloclist(0)->mapnew((_, e) => [e.lnum, e.col,
+    getqflist()->mapnew((_, e) => [e.lnum, e.col,
       e.text->substitute('^\[.\{-}\] ', '', '')]))
-  lclose
+  cclose
 enddef
 
 # Only a file under the home directory and not under the current one is named
@@ -185,7 +185,7 @@ def g:Test_a_list_names_the_file_as_ls_does()
     LspDiag
     assert_equal(['~/Xsrc.c|3 col 5 warning| [test] a warning',
       '~/Xsrc.c|1 col 5|   declared here'], getline(1, '$'))
-    lclose
+    cclose
   finally
     $HOME = home
     execute 'cd' fnameescape(cwd)
@@ -1649,14 +1649,14 @@ def g:Test_outline_reads_a_tree_of_symbols()
   }, ['int main(void)', '{', '    int inner;', '}']))
 
   LspOutline
-  assert_true(t.WaitFor(() => len(getloclist(0)) == 2),
+  assert_true(t.WaitFor(() => len(getqflist()) == 2),
     'both symbols should be listed')
-  var items = getloclist(0)
+  var items = getqflist()
   assert_equal([1, 5, '[Function] main'],
     [items[0].lnum, items[0].col, items[0].text])
   assert_equal([3, 9, '  [Variable] inner'],
     [items[1].lnum, items[1].col, items[1].text])
-  lclose
+  cclose
 enddef
 
 def g:Test_outline_reads_a_flat_list_too()
@@ -1674,9 +1674,55 @@ def g:Test_outline_reads_a_flat_list_too()
   }, ['int main(void)', '{', '}']))
 
   LspOutline
-  assert_true(t.WaitFor(() => len(getloclist(0)) == 1))
+  assert_true(t.WaitFor(() => len(getqflist()) == 1))
+  assert_equal('[Function] main', getqflist()[0].text)
+  cclose
+enddef
+
+# With "location_list" the diagnostics and the symbols go into the location
+# list of the window, and the quickfix list is left as it was.
+def g:Test_location_list_takes_diagnostics_and_symbols()
+  const REPORT = {
+    range: {start: {line: 0, character: 4}, end: {line: 0, character: 8}},
+    severity: 1,
+    message: 'an error',
+  }
+  const FLAT = [{
+    name: 'main',
+    kind: 12,
+    location: {uri: 'file://' .. t.SRC,
+      range: {start: {line: 0, character: 4},
+        end: {line: 0, character: 8}}},
+  }]
+  g:lsp_client_config = get(g:, 'lsp_client_config', {})
+  g:lsp_client_config.location_list = true
+  defer execute('unlet g:lsp_client_config.location_list')
+  assert_true(t.StartServer({
+    capabilities: Offering({documentSymbolProvider: true}),
+    notify: [{method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: [REPORT]}}],
+    replies: {'textDocument/documentSymbol': FLAT},
+  }, ['int main(void)', '{', '}']))
+  assert_true(t.WaitFor(() =>
+    !sign_getplaced('%', {group: 'lsp'})[0].signs->empty()),
+    'a sign should be placed')
+  setqflist([], ' ', {title: 'before'})
+
+  LspDiag
+  assert_equal('LSP diagnostics', getloclist(0, {title: 0}).title)
+  assert_equal(['an error'],
+    getloclist(0)->mapnew((_, e) => e.text))
+  lclose
+
+  setloclist(0, [], 'f')
+  LspOutline
+  assert_true(t.WaitFor(() => len(getloclist(0)) == 1),
+    'the symbol should be listed')
+  assert_equal('LSP symbols in this file', getloclist(0, {title: 0}).title)
   assert_equal('[Function] main', getloclist(0)[0].text)
   lclose
+
+  assert_equal('before', getqflist({title: 0}).title)
 enddef
 
 def g:Test_a_jump_to_the_declaration()
@@ -3996,11 +4042,11 @@ def g:Test_what_every_server_reports_is_shown_together()
 
   # And both are in the list, whoever reported them.
   LspDiag
-  var items = getloclist(0)
+  var items = getqflist()
   assert_equal(2, len(items))
   assert_equal(['the first server found this', 'the second server found this'],
     items->mapnew((_, item) => item.text->substitute('^\[.\{-}\] ', '', '')))
-  lclose
+  cclose
 enddef
 
 # A new report puts the marks again only on the lines where they change.
@@ -4203,10 +4249,10 @@ def g:Test_the_reports_of_a_server_go_with_it()
     assert_true(t.StartServer({capabilities: SYNC}, ['int one;']))
     assert_match(' 0 diagnostics', execute('LspStatus'), how)
     execute 'buffer ' .. bufnr(OTHER)
-    setloclist(0, [], 'f')
+    setqflist([], 'f')
     silent! LspDiag
-    assert_equal([], getloclist(0), how)
-    lclose
+    assert_equal([], getqflist(), how)
+    cclose
     # Wiped out while a server runs, so that the buffer coming into the window
     # does not start one that outlives the test.
     execute 'bwipe! ' .. fnameescape(OTHER)

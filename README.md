@@ -237,9 +237,9 @@ Only what a server offers is asked for, so what you get depends on the server.
 |  | `:LspOutgoingCalls` | What the function under the cursor calls |
 |  | `:LspSuperTypes` | The types this one is derived from |
 |  | `:LspSubTypes` | The types derived from this one |
-|  | `:LspOutline` | The symbols in this buffer, into the location list |
+|  | `:LspOutline` | The symbols in this buffer, into the quickfix list |
 |  | `:LspSymbol {query}` | Search the workspace for symbols |
-|  | `:LspDiag` | The diagnostics, into the location list |
+|  | `:LspDiag` | The diagnostics, into the quickfix list |
 |  | `:LspWorkspaceDiag` | The diagnostics for the workspace, into the quickfix list |
 | Changing | `:LspCodeAction` | Offer what the server can do here |
 |  | `:LspRename [{name}]` | Rename the symbol everywhere |

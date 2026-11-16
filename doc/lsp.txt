@@ -316,6 +316,14 @@ g:lsp_client_config
 				without.
 				Default: |true|
 
+		location_list
+				When true, |:LspDiag| and |:LspOutline| put
+				what they list into the location list of the
+				window they are run in.  Off by default: every
+				such window would get a location window of
+				its own.
+				Default: |false|
+
 		hover_format	Which of the two forms a hover is asked for
 				in, "plaintext" or "markdown".  A server is
 				told the client can show both and which one it
@@ -801,9 +809,11 @@ and so does <CR> when the quickfix window has it mapped already.
 		one under the cursor.
 
 						*:LspOutline*
-:LspOutline	Put the symbols in the current buffer into its location list
-		and open it.  A symbol inside another, a field of a struct for
-		instance, is shown indented under it.
+:LspOutline	Put the symbols in the current buffer into the |quickfix|
+		list and open it.  A symbol inside another, a field of a
+		struct for instance, is shown indented under it.  See
+		"location_list" in |g:lsp_client_config| for the location
+		list.
 
 						*:LspSymbol*
 :LspSymbol {query}
@@ -818,8 +828,8 @@ and so does <CR> when the quickfix window has it mapped already.
 		together.
 
 						*:LspDiag*
-:LspDiag	Put the diagnostics for the current buffer into its location
-		list and open it.  See |lsp-diagnostics|.
+:LspDiag	Put the diagnostics for the current buffer into the
+		|quickfix| list and open it.  See |lsp-diagnostics|.
 
 						*:LspWorkspaceDiag*
 :LspWorkspaceDiag
@@ -1111,8 +1121,9 @@ nothing has changed instead of listing everything again.
 "diagnostics_in_insert" of |g:lsp_client_config| has it asked while typing
 too.  What a server reports on its own is shown in Insert mode either way.
 
-|:LspDiag| collects them into the location list, which is the way to walk
-through them with |:lnext| and |:lprevious|.  They are in the order of the
+|:LspDiag| collects them into the |quickfix| list, which is the way to walk
+through them with |:cnext| and |:cprevious|, or into the location list with
+"location_list" in |g:lsp_client_config|.  They are in the order of the
 lines, whatever order the server sent them in; so is the |quickfix| list of
 |:LspWorkspaceDiag| for each file.
 
@@ -1120,8 +1131,8 @@ Every report replaces the one before it, so the signs and the highlights
 follow the file as it is edited.
 
 A report may point at other places that explain it, such as where a name was
-declared the first time.  Those follow their report in the location list,
-indented and without a type of their own, and can be in another file.
+declared the first time.  Those follow their report in the list, indented and
+without a type of their own, and can be in another file.
 
 These highlight groups are used.  Each is linked to an existing group and can
 be given a look of its own with |:highlight|:
