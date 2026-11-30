@@ -2689,6 +2689,39 @@ def g:Test_inlay_hints_can_be_turned_on_and_off()
   assert_false(g:lsp_client_config.inlay_hint)
 enddef
 
+# TextChanged comes before Vim hands the change to the listener.  What is
+# asked about the text then must reach the server after the change, or the
+# answer is about the text as it was.
+def g:Test_what_is_asked_on_a_change_follows_the_change()
+  for name in ['inlay_hint', 'code_lens', 'document_link', 'folding']
+    g:lsp_client_config[name] = true
+    defer execute('unlet g:lsp_client_config.' .. name)
+  endfor
+  const METHODS = ['textDocument/inlayHint', 'textDocument/codeLens',
+    'textDocument/documentLink', 'textDocument/foldingRange']
+  assert_true(t.StartServer({
+    capabilities: Offering({inlayHintProvider: true, codeLensProvider: {},
+      documentLinkProvider: {}, foldingRangeProvider: true}),
+  }, ['int x = 1;']))
+  assert_true(t.WaitFor(() =>
+    METHODS->copy()->filter((_, m) => t.Sent(m)->empty())->empty()),
+    'each should be asked about the opened file')
+
+  setline(1, 'int y = 1;')
+  doautocmd TextChanged
+  assert_true(t.WaitFor(() =>
+    METHODS->copy()->filter((_, m) => len(t.Sent(m)) < 2)->empty()),
+    'each should be asked again after the change')
+
+  var trace = t.Trace()->mapnew((_, m) => m->get('method', ''))
+  var change = index(trace, 'textDocument/didChange')
+  assert_true(change >= 0, 'the change should be sent')
+  for m in METHODS
+    var again = index(trace, m, index(trace, m) + 1)
+    assert_true(change < again, m .. ' should come after the change')
+  endfor
+enddef
+
 # Five numbers per token, each counted from the one before: line, start,
 # length, type, modifiers.
 const LEGEND = {tokenTypes: ['type', 'variable', 'function'],

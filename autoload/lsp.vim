@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.054'
+const VERSION = '0.2.055'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0
@@ -2566,6 +2566,7 @@ def InlayHints()
         cl.encoding),
     },
   }
+  listener_flush(bufnr)
   lspclient.Request(cl, 'textDocument/inlayHint', params, (result: any) => {
     if bufnr != bufnr('%')
       return
@@ -2750,6 +2751,7 @@ def FoldingRanges()
     return
   endif
   var bufnr = bufnr('%')
+  listener_flush(bufnr)
   lspclient.Request(cl, 'textDocument/foldingRange',
     {textDocument: {uri: util.PathToUri(bufname(bufnr))}},
     (result: any) => {
@@ -2854,6 +2856,7 @@ def CodeLenses()
     return
   endif
   var bufnr = bufnr('%')
+  listener_flush(bufnr)
   lspclient.Request(cl, 'textDocument/codeLens',
     {textDocument: {uri: util.PathToUri(bufname(bufnr))}}, (result: any) => {
       if bufnr != bufnr('%')
@@ -2916,6 +2919,7 @@ def DocumentLinks()
     return
   endif
   var bufnr = bufnr('%')
+  listener_flush(bufnr)
   lspclient.Request(cl, 'textDocument/documentLink',
     {textDocument: {uri: util.PathToUri(bufname(bufnr))}}, (result: any) => {
       if bufnr == bufnr('%')
