@@ -400,6 +400,10 @@ into Vim itself.  Expect it to move at that pace.
 How a report or a patch is best put, and how the tests are run, is in
 [CONTRIBUTING](.github/CONTRIBUTING.md).
 
+## Author
+
+Hirohito Higashi ([@h-east](https://github.com/h-east))
+
 ## AI
 
 This plugin is developed with the support of AI (Claude).
