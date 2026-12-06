@@ -35,8 +35,9 @@ jobs:
           git clone --depth 1 "https://github.com/${{ matrix.repo }}.git" \
               "$RUNNER_TEMP/src"
           cd "$RUNNER_TEMP/src"
+          # CFLAGS without -O2: the build takes longer than the tests.
           ./configure --prefix="$HOME/vim" \
-              --enable-gui=no --without-x --disable-nls
+              --enable-gui=no --without-x --disable-nls CFLAGS=-O0
           make -j"$(nproc)"
           make install
           echo "$HOME/vim/bin" >> "$GITHUB_PATH"
