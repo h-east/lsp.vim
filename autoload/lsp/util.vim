@@ -107,13 +107,54 @@ enddef
 
 # Puts "items" into a new list titled "title" and opens it: the location list
 # of the current window when "loclist" is true, the quickfix list otherwise.
-export def ShowList(loclist: bool, title: string, items: list<dict<any>>)
+# Returns where the list is, for the functions below.
+export def ShowList(loclist: bool, title: string,
+    items: list<dict<any>>): dict<any>
   var what = {title: title, items: items, quickfixtextfunc: ListText}
+  var where = {loclist: loclist, winid: win_getid(), id: 0}
   if loclist
     setloclist(0, [], ' ', what)
+    where.id = getloclist(0, {id: 0}).id
     lopen
   else
     setqflist([], ' ', what)
+    where.id = getqflist({id: 0}).id
+    copen
+  endif
+  return where
+enddef
+
+# Whether the list "where" is still there: one that newer lists pushed off the
+# stack is gone, and so is a location list whose window was closed.  An id of
+# zero is no list, though asking for it gets the current one.
+export def ListAlive(where: dict<any>): bool
+  if where->empty() || where.id == 0
+    return false
+  elseif where.loclist
+    return win_id2win(where.winid) > 0
+      && getloclist(where.winid, {id: where.id}).id != 0
+  endif
+  return getqflist({id: where.id}).id != 0
+enddef
+
+# Puts "items" in place of what the list "where" holds, keeping the entry that
+# is selected.
+export def FillList(where: dict<any>, items: list<dict<any>>)
+  if where.loclist
+    setloclist(where.winid, [], 'u', {id: where.id, items: items})
+  else
+    setqflist([], 'u', {id: where.id, items: items})
+  endif
+enddef
+
+# Makes the list "where" the current one of its stack and opens it.  A
+# location list has to be that of the current window.
+export def ReopenList(where: dict<any>)
+  if where.loclist
+    execute $'silent :{getloclist(0, {id: where.id, nr: 0}).nr}lhistory'
+    lopen
+  else
+    execute $'silent :{getqflist({id: where.id, nr: 0}).nr}chistory'
     copen
   endif
 enddef

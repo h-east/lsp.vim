@@ -856,7 +856,9 @@ and so does <CR> when the quickfix window has it mapped already.
 
 						*:LspDiag*
 :LspDiag	Put the diagnostics for the current buffer into the
-		|quickfix| list and open it.  See |lsp-diagnostics|.
+		|quickfix| list and open it.  The list follows the reports
+		from then on; running this again goes back to it.  See
+		|lsp-diagnostics|.
 
 						*:LspWorkspaceDiag*
 :LspWorkspaceDiag
@@ -868,10 +870,12 @@ and so does <CR> when the quickfix window has it mapped already.
 		tells so, with how far it has got when the server reports
 		that, and the list is opened even when empty.  When the
 		server is through, the list is filled in with all that came,
-		as long as it is still the current one, and the entry that
-		was selected stays selected; otherwise run it again for a
-		list that has caught up.  When the server is through with
-		nothing reported, a message tells so.  See
+		and from then on it follows what the server reports, also
+		when it is not the current list; the entry that was selected
+		stays selected.  When the server is through with nothing
+		reported, a message tells so.  Run again for the same
+		servers, it goes back to the list it made.  When a server
+		stops, what it reported goes from the list.  See
 		|lsp-workspace-diagnostics|.
 
 Changing the text ~
@@ -1154,8 +1158,14 @@ through them with |:cnext| and |:cprevious|, or into the location list with
 lines, whatever order the server sent them in; so is the |quickfix| list of
 |:LspWorkspaceDiag| for each file.
 
-Every report replaces the one before it, so the signs and the highlights
-follow the file as it is edited.
+Every report replaces the one before it, so the signs, the highlights and the
+list of |:LspDiag| follow the file as it is edited.  The list does so also
+when another list has been made since, so |:colder| comes back to one that is
+up to date, and the entry that was selected stays selected.  Running
+|:LspDiag| again goes back to that list rather than putting another one on the
+stack; to a location list only in the window it belongs to.  When the buffer
+is unloaded or the server stops, the reports go and the list is left empty; it
+is filled in again when the server reports on the buffer once more.
 
 A report may point at other places that explain it, such as where a name was
 declared the first time.  Those follow their report in the list, indented and

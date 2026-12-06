@@ -513,6 +513,9 @@ export def Start(config: dict<any>, root: string,
     workspace_wanted: false,
     workspace_work: '',
     workspace_reading: -1,
+    # The id of the quickfix list |:LspWorkspaceDiag| put what this server
+    # reported in, kept the same as "diagnostics"; zero when there is none.
+    workspace_list: 0,
   }
 
   var job = job_start(cmd, {

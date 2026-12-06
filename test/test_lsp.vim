@@ -192,6 +192,162 @@ def g:Test_a_list_names_the_file_as_ls_does()
   endtry
 enddef
 
+# An error at the start of line "line", the way a server reports it.
+def ErrorAt(line: number, message: string): dict<any>
+  return {range: {start: {line: line, character: 0},
+    end: {line: line, character: 3}}, severity: 1, message: message}
+enddef
+
+# The texts of the entries of the quickfix list "id".
+def ListTexts(id: number): list<string>
+  return getqflist({id: id, items: 0}).items->mapnew((_, e) => e.text)
+enddef
+
+# The list :LspDiag made follows the reports while another list is the
+# current one, and is that list again when :colder goes back to it.
+def g:Test_the_diagnostic_list_follows_the_reports()
+  defer setqflist([], 'f')
+  assert_true(t.StartServer({
+    capabilities: SYNC,
+    notify: [{method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: [ErrorAt(0, 'before')]}}],
+    ask: {'textDocument/didChange': [{notify: true,
+      method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: [ErrorAt(1, 'after')]}}]},
+  }, ['int one;', 'int two;']))
+  assert_true(t.WaitFor(() =>
+    !sign_getplaced('%', {group: 'lsp'})[0].signs->empty()),
+    'a sign should be placed')
+
+  LspDiag
+  cclose
+  var id = getqflist({id: 0}).id
+  assert_equal(['before'], ListTexts(id))
+  setqflist([], ' ', {title: 'other'})
+
+  setline(1, 'int three;')
+  listener_flush()
+  assert_true(t.WaitFor(() => ListTexts(id) == ['after']),
+    'the list should follow: ' .. string(ListTexts(id)))
+  assert_equal('other', getqflist({title: 0}).title)
+  colder
+  assert_equal([id, ['after']], [getqflist({id: 0}).id, ListTexts(0)])
+enddef
+
+# :LspDiag again goes back to the list it made before, rather than putting
+# another one on the stack, and keeps the entry that was selected.  A list
+# pushed off the stack is made again.
+def g:Test_LspDiag_again_goes_back_to_its_list()
+  defer setqflist([], 'f')
+  setqflist([], 'f')
+  assert_true(t.StartServer({
+    capabilities: SYNC,
+    notify: [{method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC,
+        diagnostics: [ErrorAt(0, 'first'), ErrorAt(1, 'second')]}}],
+  }, ['int one;', 'int two;']))
+  assert_true(t.WaitFor(() =>
+    len(sign_getplaced('%', {group: 'lsp'})[0].signs) == 2),
+    'the signs should be placed')
+
+  LspDiag
+  cclose
+  var id = getqflist({id: 0}).id
+  setqflist([], 'a', {idx: 2})
+  setqflist([], ' ', {title: 'other'})
+  assert_equal(2, getqflist({nr: '$'}).nr)
+
+  LspDiag
+  cclose
+  assert_equal([2, id, 2], [getqflist({nr: '$'}).nr, getqflist({id: 0}).id,
+    getqflist({idx: 0}).idx])
+
+  for i in range(10)
+    setqflist([], ' ', {title: 'other ' .. i})
+  endfor
+  assert_equal(0, getqflist({id: id}).id, 'the list should be pushed off')
+  LspDiag
+  cclose
+  assert_notequal(id, getqflist({id: 0}).id)
+  assert_equal('LSP diagnostics', getqflist({title: 0}).title)
+enddef
+
+# The reports go when the buffer is unloaded, and the list is left empty;
+# loaded again, the buffer gets its reports into the same list.
+def g:Test_the_diagnostic_list_follows_an_unloaded_buffer()
+  defer setqflist([], 'f')
+  assert_true(t.StartServer({
+    capabilities: SYNC,
+    ask: {'textDocument/didOpen': [{notify: true,
+      method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: [ErrorAt(0, 'here')]}}]},
+  }, ['int one;']))
+  assert_true(t.WaitFor(() =>
+    !sign_getplaced('%', {group: 'lsp'})[0].signs->empty()),
+    'a sign should be placed')
+  var bufnr = bufnr()
+
+  LspDiag
+  cclose
+  var id = getqflist({id: 0}).id
+  enew
+  assert_false(bufloaded(bufnr))
+  assert_equal([], ListTexts(id))
+
+  execute 'buffer ' .. bufnr
+  setfiletype c
+  assert_true(t.WaitFor(() => ListTexts(id) == ['here']),
+    'the list should be filled in again: ' .. string(ListTexts(id)))
+enddef
+
+# The same with the location list, which :LspDiag goes back to only in the
+# window it belongs to.
+def g:Test_the_diagnostic_location_list_follows_the_reports()
+  g:lsp_client_config = get(g:, 'lsp_client_config', {})
+  g:lsp_client_config.location_list = true
+  defer execute('unlet g:lsp_client_config.location_list')
+  assert_true(t.StartServer({
+    capabilities: SYNC,
+    notify: [{method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: [ErrorAt(0, 'before')]}}],
+    ask: {'textDocument/didChange': [{notify: true,
+      method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: [ErrorAt(1, 'after')]}}]},
+  }, ['int one;', 'int two;']))
+  defer setloclist(0, [], 'f')
+  setloclist(0, [], 'f')
+  assert_true(t.WaitFor(() =>
+    !sign_getplaced('%', {group: 'lsp'})[0].signs->empty()),
+    'a sign should be placed')
+  var Texts = (winid: number, id: number) =>
+    getloclist(winid, {id: id, items: 0}).items->mapnew((_, e) => e.text)
+
+  var winid = win_getid()
+  LspDiag
+  lclose
+  var id = getloclist(winid, {id: 0}).id
+  setloclist(winid, [], ' ', {title: 'other'})
+
+  setline(1, 'int three;')
+  listener_flush()
+  assert_true(t.WaitFor(() => Texts(winid, id) == ['after']),
+    'the list should follow: ' .. string(Texts(winid, id)))
+
+  LspDiag
+  lclose
+  assert_equal([2, id], [getloclist(winid, {nr: '$'}).nr,
+    getloclist(winid, {id: 0}).id])
+
+  # Another window gets a list of its own.
+  split
+  var other = win_getid()
+  LspDiag
+  lclose
+  assert_notequal(id, getloclist(other, {id: 0}).id)
+  assert_equal(['after'], Texts(other, 0))
+  win_execute(other, 'close')
+enddef
+
 const TRIGGERS = {resolveProvider: false, triggerCharacters: ['.']}
 
 # What Vim asks on its own, rather than 'omnifunc': "keys" is typed at the end
@@ -4465,6 +4621,76 @@ def g:Test_the_workspace_list_keeps_the_selected_entry()
     'the list should be filled in')
   var at = getqflist({idx: 0}).idx
   assert_match('second', getqflist()[at - 1].text)
+enddef
+
+# Once the server is through reading the workspace, the list follows what it
+# reports while another list is the current one; :LspWorkspaceDiag again takes
+# it up rather than putting another one on the stack, and it is left empty
+# when the server stops.
+def g:Test_the_workspace_list_follows_the_reports()
+  const HEADER = t.SRC->substitute('\.c$', '.h', '')
+  defer delete(HEADER)
+  writefile(['int two;', 'int three;'], HEADER)
+  var Report = (message: string) => ({uri: 'file://' .. HEADER, kind: 'full',
+    items: [ErrorAt(0, message)]})
+  assert_true(t.StartServer({
+    capabilities: Offering({diagnosticProvider:
+      {interFileDependencies: true, workspaceDiagnostics: true}}),
+    hold: ['workspace/diagnostic'],
+    ask: {
+      'workspace/diagnostic': [
+        {notify: true, before: true, method: '$/progress',
+          params: {token: '$partialResultToken',
+            value: {items: [Report('before')]}}}],
+      'textDocument/didChange': [
+        {notify: true, method: '$/progress',
+          params: {token: '$partialResultToken',
+            value: {items: [Report('after')]}}}],
+    },
+  }, ['int one;']))
+  defer setqflist([], 'f')
+  setqflist([], 'f')
+
+  assert_true(t.WaitFor(() => {
+    LspWorkspaceDiag
+    cclose
+    return ListTexts(0) == ['before']
+  }), 'the first report should be listed')
+  var id = getqflist({id: 0}).id
+  setqflist([], ' ', {title: 'other'})
+
+  setline(1, 'int four;')
+  listener_flush()
+  assert_true(t.WaitFor(() => ListTexts(id) == ['after']),
+    'the list should follow: ' .. string(ListTexts(id)))
+
+  var lists = getqflist({nr: '$'}).nr
+  LspWorkspaceDiag
+  cclose
+  assert_equal([lists, id], [getqflist({nr: '$'}).nr, getqflist({id: 0}).id])
+
+  LspStop
+  assert_equal([], ListTexts(id))
+enddef
+
+# The first :LspWorkspaceDiag makes a list of its own, whatever list is the
+# current one.
+def g:Test_the_first_workspace_list_is_a_new_one()
+  assert_true(t.StartServer({
+    capabilities: Offering({diagnosticProvider:
+      {interFileDependencies: false, workspaceDiagnostics: true}}),
+    hold: ['workspace/diagnostic'],
+  }, ['int one;']))
+  defer setqflist([], 'f')
+  setqflist([], 'f')
+  setqflist([], ' ', {title: 'other'})
+
+  silent LspWorkspaceDiag
+  cclose
+  assert_equal([2, 'LSP workspace diagnostics'],
+    [getqflist({nr: '$'}).nr, getqflist({title: 0}).title])
+  colder
+  assert_equal('other', getqflist({title: 0}).title)
 enddef
 
 # What a server is busy with goes to a popup at the bottom right, the

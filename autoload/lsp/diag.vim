@@ -25,17 +25,27 @@ const SIGN_GROUP = 'lsp'
 const PROP_TYPES = ['LspDiagErrorText', 'LspDiagWarningText',
   'LspDiagInfoText', 'LspDiagHintText']
 
-# What each server reported for a buffer: "<bufnr>" holds one list per
-# server, since a buffer may be held by more than one and each of them
-# reports the whole of what it found every time.
-var diagnostics: dict<dict<list<dict<any>>>> = {}
+# What is kept for a buffer, by "<bufnr>":
+#   reports    what each server reported, one list per server, since a buffer
+#              may be held by more than one and each of them reports the
+#              whole of what it found every time
+#   encodings  how each of those servers counts a position: the marks are
+#              drawn again long after the answer arrived
+#   list       where |:LspDiag| put the reports, kept the same as they are;
+#              empty when there is no such list
+var buffers: dict<dict<any>> = {}
 
-# How each of those servers counts a position.  The marks are drawn again long
-# after the answer arrived, so it is kept alongside.
-var encodings: dict<dict<string>> = {}
+# The record of a buffer, made when there is none yet.
+def Record(bufnr: number): dict<any>
+  var key = string(bufnr)
+  if !buffers->has_key(key)
+    buffers[key] = {reports: {}, encodings: {}, list: {}}
+  endif
+  return buffers[key]
+enddef
 
 def Reported(bufnr: number): dict<list<dict<any>>>
-  return diagnostics->get(string(bufnr), {})
+  return buffers->get(string(bufnr), {})->get('reports', {})
 enddef
 
 # The servers that have reported on a buffer, in a settled order.
@@ -44,7 +54,8 @@ def Servers(bufnr: number): list<string>
 enddef
 
 def EncodingFor(bufnr: number, server: string): string
-  return encodings->get(string(bufnr), {})->get(server, 'utf-16')
+  return buffers->get(string(bufnr), {})->get('encodings', {})
+    ->get(server, 'utf-16')
 enddef
 
 # Everything reported for a buffer, whoever reported it.
@@ -195,16 +206,13 @@ enddef
 export def Update(bufnr: number, server: string, items: list<dict<any>>,
     encoding: string)
   Define()
-  var key = string(bufnr)
-  if !diagnostics->has_key(key)
-    diagnostics[key] = {}
-    encodings[key] = {}
-  endif
-  diagnostics[key][server] = items
-  encodings[key][server] = encoding
+  var record = Record(bufnr)
+  record.reports[server] = items
+  record.encodings[server] = encoding
   if bufloaded(bufnr)
     Draw(bufnr)
   endif
+  RefreshList(bufnr)
 enddef
 
 # Completion takes the word it is replacing away, and the text properties on
@@ -214,7 +222,7 @@ enddef
 # report, and would all be put back where it has them on every move in the
 # menu.
 export def Redraw(bufnr: number, lnum: number)
-  if !diagnostics->has_key(string(bufnr)) || !bufloaded(bufnr)
+  if Reported(bufnr)->empty() || !bufloaded(bufnr)
     return
   endif
   var marks: list<list<any>> = []
@@ -243,32 +251,45 @@ enddef
 # its place is known by the same name, and would otherwise be taken to have
 # reported it.
 export def Forget(server: string)
-  for [key, reported] in diagnostics->items()
-    if !reported->has_key(server)
+  for [key, record] in buffers->items()
+    if !record.reports->has_key(server)
       continue
     endif
-    remove(reported, server)
-    remove(encodings[key], server)
-    if reported->empty()
-      remove(diagnostics, key)
-      remove(encodings, key)
+    remove(record.reports, server)
+    remove(record.encodings, server)
+    var bufnr = str2nr(key)
+    if bufloaded(bufnr)
+      Draw(bufnr)
     endif
-    if bufloaded(str2nr(key))
-      Draw(str2nr(key))
-    endif
+    RefreshList(bufnr)
+    Drop(bufnr)
   endfor
 enddef
 
+# An unloaded buffer is reported on again once it is loaded, so the list
+# |:LspDiag| made for it is kept.
 export def Clear(bufnr: number)
-  var key = string(bufnr)
-  if diagnostics->has_key(key)
-    remove(diagnostics, key)
+  if !buffers->has_key(string(bufnr))
+    return
   endif
-  if encodings->has_key(key)
-    remove(encodings, key)
-  endif
+  var record = buffers[string(bufnr)]
+  record.reports = {}
+  record.encodings = {}
   if bufloaded(bufnr)
     Erase(bufnr)
+  endif
+  RefreshList(bufnr)
+  Drop(bufnr)
+enddef
+
+# The record of a buffer goes when nothing is left in it, or when the buffer
+# is gone.
+def Drop(bufnr: number)
+  var key = string(bufnr)
+  var record = buffers[key]
+  if !bufexists(bufnr)
+      || (record.reports->empty() && record.list->empty())
+    remove(buffers, key)
   endif
 enddef
 
@@ -380,18 +401,43 @@ export def Entries(path: string, items: list<any>,
   return entries
 enddef
 
-export def ToList(bufnr: number, loclist: bool)
+def ListEntries(bufnr: number): list<dict<any>>
   var reported = Reported(bufnr)
   var entries: list<dict<any>> = []
   for server in Servers(bufnr)
     entries += Entries(bufname(bufnr), reported[server],
       EncodingFor(bufnr, server))
   endfor
+  return entries
+enddef
+
+# The list |:LspDiag| made for a buffer follows the reports, also when it is
+# not the current one.
+def RefreshList(bufnr: number)
+  var record = buffers[string(bufnr)]
+  if util.ListAlive(record.list)
+    util.FillList(record.list, ListEntries(bufnr))
+  else
+    record.list = {}
+  endif
+enddef
+
+# Asked again, it goes back to the list made before rather than putting
+# another one on the stack; to a location list only in the window that has it.
+export def ToList(bufnr: number, loclist: bool)
+  var entries = ListEntries(bufnr)
   if entries->empty()
     echo 'lsp: the server reported nothing for this buffer'
     return
   endif
-  util.ShowList(loclist, 'LSP diagnostics', entries)
+  var record = Record(bufnr)
+  if util.ListAlive(record.list) && record.list.loclist == loclist
+      && (!loclist || record.list.winid == win_getid())
+    util.FillList(record.list, entries)
+    util.ReopenList(record.list)
+  else
+    record.list = util.ShowList(loclist, 'LSP diagnostics', entries)
+  endif
 enddef
 
 export def Count(bufnr: number): number
@@ -403,9 +449,9 @@ enddef
 export def CountFor(server: string): number
   var count = 0
   # A buffer that was never attached keeps its reports after it is wiped out.
-  for [key, reported] in diagnostics->items()
+  for [key, record] in buffers->items()
     if bufexists(str2nr(key))
-      count += len(reported->get(server, []))
+      count += len(record.reports->get(server, []))
     endif
   endfor
   return count

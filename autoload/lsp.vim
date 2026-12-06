@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.057'
+const VERSION = '0.2.058'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0
@@ -316,6 +316,10 @@ def DropExited(key: string)
   StopWorkspacePull(cl)
   clients->remove(key)
   adopted->filter((_, at) => at != key)
+  # What it reported goes from the list with it.
+  if cl.workspace_list != 0
+    RefreshWorkspaceList(cl.workspace_list)
+  endif
   if pending_open->has_key(key)
     remove(pending_open, key)
   endif
@@ -790,7 +794,7 @@ def ShowProgress(cl: dict<any>, params: any)
     cl.workspace_reading = kind == 'end' ? -1
       : value->get('percentage', max([cl.workspace_reading, 0]))
     if kind == 'end'
-      RefreshWorkspaceList(cl)
+      WorkspaceRead(cl)
     endif
   endif
   if kind == 'end'
@@ -830,6 +834,7 @@ def OnNotify(cl: dict<any>, method: string, params: any)
     var uri = params->get('uri', '')
     var items = params->get('diagnostics', [])
     cl.diagnostics[uri] = items
+    WorkspaceChanged(cl)
     # A server may report on a file that is not open here.
     var bufnr = bufnr(util.UriToPath(uri))
     if bufnr > 0 && Uses(cl, 'diagnostics')
@@ -1039,6 +1044,8 @@ enddef
 
 export def Stop(loud: bool = false)
   var running = len(clients)
+  var lists = clients->values()->mapnew((_, cl) => cl.workspace_list)
+    ->filter((_, id) => id != 0)->sort()->uniq()
   for [key, cl] in clients->items()
     # The buffers go back to what they were before the server took them on,
     # while it is still there to be told they are closed.
@@ -1052,6 +1059,10 @@ export def Stop(loud: bool = false)
   clients = {}
   adopted = {}
   pending_open = {}
+  # What they reported goes from the lists with them.
+  for id in lists
+    RefreshWorkspaceList(id)
+  endfor
   if loud
     echomsg running == 0 ? 'lsp: no server was running'
       : printf('lsp: %d server%s stopped', running,
@@ -4246,6 +4257,7 @@ def PullDiagnostics()
     if result->get('kind', 'full') == 'full'
       var items = result->get('items', [])
       cl.diagnostics[uri] = items
+      WorkspaceChanged(cl)
       if bufexists(bufnr)
         diag.Update(bufnr, ClientKey(cl.name, cl.root), items, cl.encoding)
       endif
@@ -4302,6 +4314,7 @@ def TakeWorkspaceReport(cl: dict<any>, report: any)
   endif
   var items = report->get('items', [])
   cl.diagnostics[uri] = items
+  WorkspaceChanged(cl)
   if bufnr > 0 && Uses(cl, 'diagnostics')
     diag.Update(bufnr, ClientKey(cl.name, cl.root), items, cl.encoding)
   endif
@@ -4401,25 +4414,54 @@ def WorkspaceEntries(servers: list<dict<any>>): list<dict<any>>
   return entries
 enddef
 
-# Once "cl" is through reading the workspace, the list :LspWorkspaceDiag
-# made for it is filled in with all that came, if it is still the current
-# one, keeping the entry that was selected.
-def RefreshWorkspaceList(cl: dict<any>)
-  var info = getqflist({title: 0, context: 0})
-  if info.title != WORKSPACE_TITLE || type(info.context) != v:t_dict
-    return
+# The list :LspWorkspaceDiag made under "id" is filled in with what its
+# servers that are still there have reported.  Returns the entries, none when
+# the list is gone.
+def RefreshWorkspaceList(id: number): list<dict<any>>
+  var where = {loclist: false, winid: 0, id: id}
+  if !util.ListAlive(where)
+    for cl in clients->values()
+      if cl.workspace_list == id
+        cl.workspace_list = 0
+      endif
+    endfor
+    return []
   endif
-  var keys = info.context->get('lsp_workspace', [])
-  if index(keys, ClientKey(cl.name, cl.root)) < 0
-    return
-  endif
-  var entries = WorkspaceEntries(keys
+  var entries = WorkspaceEntries(getqflist({id: id, context: 0}).context
+    ->get('lsp_workspace', [])
     ->filter((_, key) => clients->has_key(key))
     ->mapnew((_, key) => clients[key]))
-  setqflist([], 'u', {items: entries})
+  util.FillList(where, entries)
+  return entries
+enddef
+
+# What a server reports while it reads the workspace is put in the list once
+# it is through, all at once.  After that the list follows the reports a
+# moment after they come, once for all that came in the meantime.
+var workspace_refresh = 0
+
+def WorkspaceChanged(cl: dict<any>)
+  if cl.workspace_list == 0 || cl.workspace_reading >= 0
+      || workspace_refresh > 0
+    return
+  endif
+  workspace_refresh = timer_start(0, (_) => {
+    workspace_refresh = 0
+    for id in clients->values()->mapnew((_, c) => c.workspace_list)
+        ->filter((_, i) => i != 0)->sort()->uniq()
+      RefreshWorkspaceList(id)
+    endfor
+  })
+enddef
+
+def WorkspaceRead(cl: dict<any>)
+  if cl.workspace_list == 0
+    return
+  endif
+  var entries = RefreshWorkspaceList(cl.workspace_list)
   # An empty list looks the same while the server reads and once it is
   # through.
-  if entries->empty()
+  if entries->empty() && getqflist({id: 0}).id == cl.workspace_list
     echomsg 'lsp: the server has reported nothing for the workspace'
   endif
 enddef
@@ -4451,13 +4493,27 @@ export def WorkspaceDiagnostics()
     echo 'lsp: the server has reported nothing for the workspace'
     return
   endif
-  # While the servers read, the list is filled in when they are through, an
-  # empty one included.
-  setqflist([], ' ', {title: WORKSPACE_TITLE, items: entries,
-    quickfixtextfunc: util.ListText,
-    context: {lsp_workspace: here->mapnew((_, cl) =>
-      ClientKey(cl.name, cl.root))}})
-  copen
+  var keys = here->mapnew((_, cl) => ClientKey(cl.name, cl.root))
+  var where = {loclist: false, winid: 0, id: here[0].workspace_list}
+  # Asked again for the same servers, it goes back to the list made before
+  # rather than putting another one on the stack.
+  if here->indexof((_, cl) => cl.workspace_list != where.id) < 0
+      && util.ListAlive(where)
+      && getqflist({id: where.id, context: 0}).context
+        ->get('lsp_workspace', [])->sort() == keys->copy()->sort()
+    util.FillList(where, entries)
+    util.ReopenList(where)
+  else
+    # While the servers read, the list is filled in when they are through,
+    # an empty one included.
+    setqflist([], ' ', {title: WORKSPACE_TITLE, items: entries,
+      quickfixtextfunc: util.ListText, context: {lsp_workspace: keys}})
+    var id = getqflist({id: 0}).id
+    for cl in here
+      cl.workspace_list = id
+    endfor
+    copen
+  endif
   if !note->empty()
     echo util.Truncate(note, v:echospace)
   endif
