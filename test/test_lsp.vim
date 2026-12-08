@@ -86,6 +86,40 @@ def g:Test_a_change_is_sent_as_a_range()
   assert_equal("TWO\n", changes[0].text)
 enddef
 
+def g:Test_a_renamed_buffer_is_handed_over_under_its_new_name()
+  const OTHER = t.SRC->substitute('\.c$', '_renamed.c', '')
+  defer delete(OTHER)
+  assert_true(t.StartServer({capabilities: SYNC}, ['one', 'two']))
+  assert_true(t.WaitFor(() => !t.Sent('textDocument/didOpen')->empty()),
+    'the document should be sent')
+  g:seen = []
+  augroup lsp_test_events
+    autocmd!
+    autocmd User LspAttached add(g:seen, 'attached')
+    autocmd User LspDetached add(g:seen, 'detached')
+  augroup END
+  defer execute('autocmd! lsp_test_events')
+  defer execute('unlet g:seen')
+
+  execute 'saveas ' .. fnameescape(OTHER)
+  assert_true(t.WaitFor(() => len(t.Sent('textDocument/didOpen')) == 2),
+    'the document should be sent under the new name')
+  var closed = t.Sent('textDocument/didClose')
+  assert_equal(1, len(closed))
+  assert_equal(util.PathToUri(t.SRC), closed[0].params.textDocument.uri)
+  var doc = t.Sent('textDocument/didOpen')[1].params.textDocument
+  assert_equal(util.PathToUri(OTHER), doc.uri)
+  assert_equal("one\ntwo\n", doc.text)
+  assert_equal(['detached', 'attached'], g:seen)
+
+  setline(2, 'TWO')
+  listener_flush()
+  assert_true(t.WaitFor(() => !t.Sent('textDocument/didChange')->empty()),
+    'the change should go out')
+  assert_equal(util.PathToUri(OTHER),
+    t.Sent('textDocument/didChange')[0].params.textDocument.uri)
+enddef
+
 def g:Test_diagnostics_reach_the_location_list()
   const REPORT = {
     range: {start: {line: 2, character: 4}, end: {line: 2, character: 10}},

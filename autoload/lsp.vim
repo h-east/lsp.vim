@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.058'
+const VERSION = '0.2.059'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0
@@ -864,6 +864,8 @@ def HookBuffer()
   augroup lsp_buf
     autocmd! * <buffer>
     autocmd BufUnload <buffer> Detach(expand('<abuf>')->str2nr())
+    autocmd BufFilePre <buffer> BeforeRename(expand('<abuf>')->str2nr())
+    autocmd BufFilePost <buffer> AfterRename(expand('<abuf>')->str2nr())
     autocmd BufWinEnter <buffer> FirePendingAttached(expand('<abuf>')->str2nr())
     autocmd BufWritePre <buffer> WillSave(expand('<abuf>')->str2nr())
     autocmd BufWritePost <buffer> DidSave(expand('<abuf>')->str2nr())
@@ -1039,6 +1041,25 @@ export def Detach(bufnr: number = bufnr('%'))
     if was_served
       BufEvent('LspDetached', bufnr)
     endif
+  endif
+enddef
+
+# Buffers with a server that ":file" or ":saveas" is renaming.
+var renamed: dict<bool> = {}
+
+# A server knows a document by its name, so the old one is closed and the
+# buffer is taken on again under the new one.
+def BeforeRename(bufnr: number)
+  if !getbufvar(bufnr, 'lsp_client_keys', [])->empty()
+    renamed[bufnr] = true
+    Detach(bufnr)
+  endif
+enddef
+
+def AfterRename(bufnr: number)
+  if renamed->has_key(bufnr)
+    renamed->remove(bufnr)
+    Attach()
   endif
 enddef
 
