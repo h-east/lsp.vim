@@ -400,21 +400,22 @@ def StartWithSeverities(): bool
     len(sign_getplaced('%', {group: 'lsp'})[0].signs) == 4)
 enddef
 
-# A line is stopped at once, at the first diagnostic on it.  A count goes as
-# far as there are lines.
-def g:Test_LspDiagNext_and_LspDiagPrev_go_from_line_to_line()
+# Each diagnostic is stopped at where it starts, those on one line too.  A
+# count goes as far as there are diagnostics, and the cursor stays at the last
+# one, with a message.
+def g:Test_LspDiagNext_and_LspDiagPrev_go_from_diagnostic_to_diagnostic()
   assert_true(StartWithSeverities(), 'the signs should be placed')
 
   cursor(1, 1)
   var seen: list<list<number>> = []
-  for _ in range(3)
+  for _ in range(4)
     LspDiagNext
     seen->add([line('.'), col('.')])
   endfor
-  assert_equal([[2, 1], [4, 5], [6, 1]], seen)
+  assert_equal([[2, 1], [2, 5], [4, 5], [6, 1]], seen)
   LspDiagNext
   assert_equal([6, 1], [line('.'), col('.')])
-  assert_equal('lsp: no diagnostic below this line', LastMessage())
+  assert_equal('lsp: no diagnostic after', LastMessage())
 
   LspDiagPrev
   assert_equal([4, 5], [line('.'), col('.')])
@@ -424,8 +425,9 @@ def g:Test_LspDiagNext_and_LspDiagPrev_go_from_line_to_line()
   :9LspDiagPrev
   assert_equal([2, 1], [line('.'), col('.')])
   LspDiagPrev
-  assert_equal('lsp: no diagnostic above this line', LastMessage())
-  :2LspDiagNext
+  assert_equal([2, 1], [line('.'), col('.')])
+  assert_equal('lsp: no diagnostic before', LastMessage())
+  :3LspDiagNext
   assert_equal([6, 1], [line('.'), col('.')])
 enddef
 
@@ -442,7 +444,12 @@ def g:Test_LspDiagNext_stops_at_what_is_as_severe_as_asked()
   LspDiagNext info
   assert_equal([4, 5], [line('.'), col('.')], 'a hint is less severe')
   LspDiagPrev info
-  assert_equal([2, 1], [line('.'), col('.')])
+  assert_equal([2, 5], [line('.'), col('.')])
+
+  # An error further along the line is not passed over.
+  cursor(2, 1)
+  LspDiagNext error
+  assert_equal([2, 5], [line('.'), col('.')])
 
   # The start of the name is enough.
   LspDiagNext w
@@ -470,9 +477,9 @@ def g:Test_the_diagnostic_mappings_follow_the_marks()
   execute "normal \<Plug>(lsp-diag-next)"
   assert_equal([3, 1], [line('.'), col('.')])
   execute "normal 2\<Plug>(lsp-diag-next)"
-  assert_equal([7, 1], [line('.'), col('.')])
-  execute "normal \<Plug>(lsp-diag-prev)"
   assert_equal([5, 5], [line('.'), col('.')])
+  execute "normal \<Plug>(lsp-diag-prev)"
+  assert_equal([3, 5], [line('.'), col('.')])
 
   cursor(1, 1)
   execute "normal v\<Plug>(lsp-diag-next)\<Esc>"
@@ -517,6 +524,75 @@ def g:Test_a_diagnostic_past_the_last_line_is_on_the_last_one()
     LspDiagNext
     assert_equal(len(lines), line('.'))
   endfor
+enddef
+
+# A report over more than one line is stopped at where it begins, not on the
+# lines it runs on, and the one the cursor is in does not count.
+def g:Test_a_report_over_more_than_one_line_is_stopped_at_its_start()
+  assert_true(t.StartServer({
+    capabilities: SYNC,
+    notify: [{method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: [
+        {range: {start: {line: 1, character: 2},
+          end: {line: 2, character: 7}}, severity: 1, message: 'long'}]}}],
+  }, ['int one;', 'int two;', 'int three;', 'int four;']))
+  assert_true(t.WaitFor(() =>
+    !sign_getplaced('%', {group: 'lsp'})[0].signs->empty()),
+    'a sign should be placed')
+
+  # It begins on line 2, column 3, and runs on to line 3.
+  cursor(2, 3)
+  LspDiagNext
+  assert_equal([2, 3], [line('.'), col('.')], 'nowhere to go from its start')
+  LspDiagPrev
+  assert_equal([2, 3], [line('.'), col('.')], 'nothing before it')
+
+  cursor(4, 1)
+  LspDiagPrev
+  assert_equal([2, 3], [line('.'), col('.')], 'from below it')
+
+  cursor(2, 1)
+  LspDiagNext
+  assert_equal([2, 3], [line('.'), col('.')], 'from before it')
+
+  # From inside it there is nothing down, and up is past it.
+  cursor(3, 5)
+  LspDiagNext
+  assert_equal([3, 5], [line('.'), col('.')])
+  LspDiagPrev
+  assert_equal([3, 5], [line('.'), col('.')])
+enddef
+
+# A report past the last line is put on the last one in the list too, so that
+# the move to it selects it.
+def g:Test_a_report_past_the_last_line_is_in_the_list_on_the_last_one()
+  defer setqflist([], 'f')
+  assert_true(t.StartServer({
+    capabilities: SYNC,
+    notify: [{method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: [
+        {range: {start: {line: 0, character: 4},
+          end: {line: 0, character: 6}}, severity: 1, message: 'first'},
+        {range: {start: {line: 5, character: 0},
+          end: {line: 5, character: 0}}, severity: 1,
+          message: "expected '}'"}]}}],
+  }, ['int one;', 'int two;', 'int three;', 'int four;', 'int five;']))
+  assert_true(t.WaitFor(() =>
+    len(sign_getplaced('%', {group: 'lsp'})[0].signs) == 2),
+    'the signs should be placed')
+
+  LspDiag
+  var id = getqflist({id: 0}).id
+  assert_equal([[1, 5], [5, 10]],
+    getqflist({id: id, items: 0}).items->mapnew((_, e) => [e.lnum, e.col]))
+  wincmd p
+  cursor(1, 1)
+  LspDiagNext
+  assert_equal([1, 5], [line('.'), col('.')])
+  assert_equal(1, getqflist({id: id, idx: 0}).idx)
+  LspDiagNext
+  assert_equal(5, line('.'))
+  assert_equal(2, getqflist({id: id, idx: 0}).idx, 'the one on the last line')
 enddef
 
 # Of the diagnostics on the cursor line, the one shown is the nearest to the

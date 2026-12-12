@@ -4428,8 +4428,7 @@ export def DiagMove(forward: bool, count: number, level: string = '')
   if severity == 0
     util.ErrorMsg('not a severity: ' .. level)
   elseif !diag.Move(forward, count, severity)
-    util.WarningMsg('no diagnostic ' .. (forward ? 'below' : 'above')
-      .. ' this line')
+    util.WarningMsg('no diagnostic ' .. (forward ? 'after' : 'before'))
   endif
 enddef
 

@@ -186,7 +186,7 @@ def Draw(bufnr: number)
   var lines = wanted->keys()
   if there->indexof((_, p) => !p.start || !p.end) >= 0
       || wanted->values()->flattennew(1)
-        ->indexof((_, m) => m[1][0] != m[1][2]) >= 0
+      ->indexof((_, m) => m[1][0] != m[1][2]) >= 0
     prop_remove({types: PROP_TYPES, bufnr: bufnr, all: true})
   else
     # "<lnum>": [col, length, type] of each mark, for comparing.
@@ -393,47 +393,59 @@ def SeverityOf(key: string, name: string): number
   return SEVERITY->indexof((_, k) => k[key] == name, {startidx: 1})
 enddef
 
-# Moves the cursor "count" lines with a diagnostic of "severity" or a more
-# severe one down, or up when not "forward", as far as there are such lines.
-# The lines and columns are those of the marks, which move with the text when
-# it is edited.  Returns false when the cursor cannot move.
+# Moves the cursor "count" diagnostics of "severity" or a more severe one on,
+# down or up when not "forward", as far as there are such diagnostics, each to
+# where it starts: what is further along the line is not passed over.  The one
+# the cursor is in is not stopped at, so that a move always goes somewhere
+# else.  The lines and columns are those of the marks, which move with the
+# text when it is edited.  Returns false when the cursor cannot move.
 export def Move(forward: bool, count: number, severity: number): bool
   var bufnr = bufnr('%')
-  var lines = sign_getplaced(bufnr, {group: SIGN_GROUP})[0].signs
-    ->filter((_, s) => SeverityOf('sign', s.name) <= severity)
-    ->mapnew((_, s) => s.lnum)
-    ->sort('n')
-    ->uniq()
-  if !forward
-    lines->reverse()
-  endif
   var lnum = line('.')
+  var col = col('.')
+  def Nearer(a: dict<any>, b: dict<any>): bool
+    if a.lnum != b.lnum
+      return forward ? a.lnum < b.lnum : a.lnum > b.lnum
+    endif
+    return forward ? a.col < b.col : a.col > b.col
+  enddef
+  def Find(): dict<any>
+    var best: dict<any> = {}
+    for i in range(1, severity)
+      var at = prop_find({bufnr: bufnr, type: SEVERITY[i].prop, lnum: lnum,
+        col: col, skipstart: true}, forward ? 'f' : 'b')
+      if !at->empty() && (best->empty() || Nearer(at, best))
+        best = at
+      endif
+    endfor
+    return best
+  enddef
+
   for _ in range(count)
-    var i = lines->indexof((_, l) => forward ? l > lnum : l < lnum)
-    if i < 0
+    var at = Find()
+    if at->empty()
       break
     endif
-    lnum = lines[i]
+    lnum = at.lnum
+    col = at.col
   endfor
-  if lnum == line('.')
+  if lnum == line('.') && col == col('.')
     return false
   endif
 
-  var cols = prop_list(lnum, {bufnr: bufnr, types: PROP_TYPES})
-    ->filter((_, p) => p.start && SeverityOf('prop', p.type) <= severity)
-    ->mapnew((_, p) => p.col)
   execute "normal! m'"
-  cursor(lnum, cols->empty() ? 1 : cols->min())
-  Select(bufnr, lnum, severity)
+  cursor(lnum, col)
+  Select(bufnr, lnum, col, severity)
   return true
 enddef
 
-# The list |:LspDiag| made for the buffer gets the leftmost diagnostic on line
-# "lnum" of "severity" or a more severe one selected, so that |:cnext| goes on
-# from there.  A location list is changed only by a move in the window it
-# belongs to.  The list stays where it is on the stack.  Its lines move with
-# the text as the marks do.
-def Select(bufnr: number, lnum: number, severity: number)
+# The list |:LspDiag| made for the buffer gets the diagnostic at "lnum",
+# "column" of "severity" or a more severe one selected, so that |:cnext| goes
+# on from there; when it is not in the list, the leftmost one on the line.
+# A location list is changed only by a move in the window it belongs to.  The
+# list stays where it is on the stack.  Its lines move with the text as the
+# marks do.
+def Select(bufnr: number, lnum: number, col: number, severity: number)
   var where = buffers->get(string(bufnr), {})->get('list', {})
   if !util.ListAlive(where) || (where.loclist && where.winid != win_getid())
     return
@@ -448,8 +460,11 @@ def Select(bufnr: number, lnum: number, severity: number)
   for i in range(len(items))
     var e = items[i]
     if e.bufnr == bufnr && e.lnum == lnum && types->index(e.type) >= 0
-        && (idx == 0 || e.col < items[idx - 1].col)
-      idx = i + 1
+      if e.col == col
+        idx = i + 1
+      elseif idx == 0 || e.col < items[idx - 1].col
+        idx = i + 1
+      endif
     endif
   endfor
   if idx == 0
@@ -512,7 +527,7 @@ export def Entries(path: string, items: list<any>,
     var lnum = start->get('line', 0) + 1
     var col = start->get('character', 0) + 1
     if bufnr > 0 && bufloaded(bufnr)
-      [lnum, col] = util.PosFromLsp(bufnr, start, encoding)
+      [lnum, col] = PosIn(bufnr, start, encoding, LastLine(bufnr))
     endif
     var source = item->get('source', '')
     entries->add({
