@@ -1,8 +1,14 @@
 # Contributing
 
-Issue reports are welcome.  Patches are read too, but a report that shows what
-a server sent is usually worth more than a diff: the fix is written here, in
-the style the rest of it is written in.
+Issue reports are welcome.  A report that shows what a server sent is usually
+worth more than a diff: the fix is written here, in the style the rest of it
+is written in.
+
+## Pull requests
+
+Pull requests from others are generally not accepted.  If you would like to
+change something, please open an issue first.  A pull request may be accepted
+when it has been agreed on in the issue.
 
 ## What it is written against
 
