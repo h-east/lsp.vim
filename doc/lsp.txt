@@ -1199,6 +1199,10 @@ next without a list, the way |[c| and |]c| do in diff mode.  A line is
 stopped at only once however many diagnostics it has, and the place left is
 put in the |jumplist|.  They go by the signs and the highlights, which move
 with the text when it is edited, so they need no new report to find the line.
+When |:LspDiag| has made a list for the buffer, the diagnostic moved to is
+selected in it, also when another list has been made since, so that |:cnext|
+goes on from there.  A location list is changed only by a move in the window
+it belongs to.  The related information in the list is not stopped at.
 					*<Plug>(lsp-diag-prev)*
 					*<Plug>(lsp-diag-next)*
 "(lsp-diag-prev)" and "(lsp-diag-next)" do the same in Normal and Visual

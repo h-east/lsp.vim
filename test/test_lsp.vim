@@ -552,6 +552,67 @@ def g:Test_the_diagnostic_shown_is_the_one_at_the_cursor()
   assert_equal("\nError: C (+2)", execute('call lsp#diag#EchoAtCursor()'))
 enddef
 
+# Moving to a diagnostic selects it in the list of :LspDiag, also when another
+# list has been made since, and :cnext goes on from there.
+def g:Test_moving_to_a_diagnostic_selects_it_in_the_list()
+  defer setqflist([], 'f')
+  assert_true(StartWithSeverities(), 'the signs should be placed')
+  LspDiag
+  var id = getqflist({id: 0}).id
+  wincmd p
+  setqflist([], ' ', {title: 'other'})
+  var Selected = () => getqflist({id: id, idx: 0}).idx
+
+  cursor(1, 1)
+  LspDiagNext
+  assert_equal(1, Selected(), 'the info item, first on line 2')
+  cursor(1, 1)
+  LspDiagNext error
+  assert_equal(2, Selected(), 'the error on line 2')
+  execute "normal \<Plug>(lsp-diag-next)"
+  assert_equal(3, Selected(), 'the warning on line 4')
+  assert_equal('other', getqflist({title: 0}).title)
+
+  colder
+  cnext
+  assert_equal([6, 1], [line('.'), col('.')], 'the hint after the warning')
+  cclose
+
+  copen
+  var qfwin = win_getid()
+  wincmd p
+  cursor(3, 1)
+  LspDiagNext warning
+  assert_equal([3, "\n3"], [getqflist({idx: 0}).idx,
+    win_execute(qfwin, 'echo line(".")')], 'the window follows')
+  cclose
+enddef
+
+# The location list changes only for a move in the window it belongs to.
+def g:Test_moving_selects_in_the_location_list_of_the_window()
+  g:lsp_client_config = get(g:, 'lsp_client_config', {})
+  g:lsp_client_config.location_list = true
+  defer execute('unlet g:lsp_client_config.location_list')
+  assert_true(StartWithSeverities(), 'the signs should be placed')
+  var winid = win_getid()
+  LspDiag
+  lclose
+  var id = getloclist(winid, {id: 0}).id
+  var Selected = () => getloclist(winid, {id: id, idx: 0}).idx
+
+  split
+  var other = win_getid()
+  cursor(3, 1)
+  LspDiagNext
+  assert_equal(1, Selected(), 'not from another window')
+  win_execute(other, 'close')
+
+  cursor(3, 1)
+  LspDiagNext
+  assert_equal(3, Selected())
+  setloclist(winid, [], 'f')
+enddef
+
 const TRIGGERS = {resolveProvider: false, triggerCharacters: ['.']}
 
 # What Vim asks on its own, rather than 'omnifunc': "keys" is typed at the end

@@ -424,7 +424,41 @@ export def Move(forward: bool, count: number, severity: number): bool
     ->mapnew((_, p) => p.col)
   execute "normal! m'"
   cursor(lnum, cols->empty() ? 1 : cols->min())
+  Select(bufnr, lnum, severity)
   return true
+enddef
+
+# The list |:LspDiag| made for the buffer gets the leftmost diagnostic on line
+# "lnum" of "severity" or a more severe one selected, so that |:cnext| goes on
+# from there.  A location list is changed only by a move in the window it
+# belongs to.  The list stays where it is on the stack.  Its lines move with
+# the text as the marks do.
+def Select(bufnr: number, lnum: number, severity: number)
+  var where = buffers->get(string(bufnr), {})->get('list', {})
+  if !util.ListAlive(where) || (where.loclist && where.winid != win_getid())
+    return
+  endif
+  var what = {id: where.id, items: 0}
+  var items = where.loclist ? getloclist(where.winid, what).items
+    : getqflist(what).items
+  # The related information has no type.  Each server's reports are in the
+  # order of the columns, but not all of them together.
+  var types = SEVERITY[1 : severity]->mapnew((_, k) => k.qf)
+  var idx = 0
+  for i in range(len(items))
+    var e = items[i]
+    if e.bufnr == bufnr && e.lnum == lnum && types->index(e.type) >= 0
+        && (idx == 0 || e.col < items[idx - 1].col)
+      idx = i + 1
+    endif
+  endfor
+  if idx == 0
+    return
+  elseif where.loclist
+    setloclist(where.winid, [], 'a', {id: where.id, idx: idx})
+  else
+    setqflist([], 'a', {id: where.id, idx: idx})
+  endif
 enddef
 
 # A report may point at other places that explain it, such as where a name was
