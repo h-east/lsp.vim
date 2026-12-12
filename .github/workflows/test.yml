@@ -89,7 +89,7 @@ jobs:
                       | .browser_download_url')
           echo "$url"
           curl -sSLo "$HOME/editor.zip" "$url"
-          unzip -q "$HOME/editor.zip" -d "$HOME/editor-win"
+          (cd "$HOME" && 7z x -y -oeditor-win editor.zip > /dev/null)
           # *-launcher holds a stub that looks for an installed copy.
           echo "VIMPROG=$(find "$HOME/editor-win" -name "$EDITOR_NAME.exe" \
               -not -path "*/$EDITOR_NAME-launcher/*" | head -n 1)" \
