@@ -103,8 +103,20 @@ def Kind(item: dict<any>): dict<any>
   return SEVERITY[severity > 0 && severity < len(SEVERITY) ? severity : 0]
 enddef
 
+# Where "pos" of a report is in the buffer.  One about something missing at
+# the end of the file may point past the last line; it is put at the end of
+# that line.
+def PosIn(bufnr: number, pos: dict<any>, encoding: string): list<number>
+  var [lnum, col] = util.PosFromLsp(bufnr, pos, encoding)
+  var last = getbufinfo(bufnr)->get(0, {})->get('linecount', 0)
+  if last == 0 || lnum <= last
+    return [lnum, col]
+  endif
+  return [last, getbufline(bufnr, last)[0]->len() + 1]
+enddef
+
 def StartLine(bufnr: number, server: string, item: dict<any>): number
-  return util.PosFromLsp(bufnr, item->get('range', {})->get('start', {}),
+  return PosIn(bufnr, item->get('range', {})->get('start', {}),
     EncodingFor(bufnr, server))[0]
 enddef
 
@@ -121,9 +133,8 @@ enddef
 # Where an item is marked: [lnum, col, end_lnum, end_col].
 def Span(bufnr: number, encoding: string, item: dict<any>): list<number>
   var range = item->get('range', {})
-  var [lnum, col] = util.PosFromLsp(bufnr, range->get('start', {}), encoding)
-  var [end_lnum, end_col] = util.PosFromLsp(bufnr, range->get('end', {}),
-    encoding)
+  var [lnum, col] = PosIn(bufnr, range->get('start', {}), encoding)
+  var [end_lnum, end_col] = PosIn(bufnr, range->get('end', {}), encoding)
   # A zero-width range would not be visible, widen it to one character.
   if end_lnum == lnum && end_col <= col
     end_col = col + 1

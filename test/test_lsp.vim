@@ -489,6 +489,36 @@ def g:Test_the_diagnostic_mappings_follow_the_marks()
   assert_equal([5, 5], [line('.'), col('.')])
 enddef
 
+# A server reports a brace missing at the end of the file past the last line.
+# It is shown on the last line, empty or not, and :LspDiagNext goes there.
+def g:Test_a_diagnostic_past_the_last_line_is_on_the_last_one()
+  const LINES = ['void F() {', '  {', '    ;', '  }', '', 'void G() {}']
+  for lines in [LINES, LINES + ['']]
+    t.StopServer()
+    assert_true(t.StartServer({
+      capabilities: SYNC,
+      notify: [{method: 'textDocument/publishDiagnostics',
+        params: {uri: 'file://' .. t.SRC, diagnostics: [
+          {range: {start: {line: len(lines), character: 0},
+            end: {line: len(lines), character: 0}},
+          severity: 1, message: "expected '}'"}]}}],
+    }, lines))
+    assert_true(t.WaitFor(() =>
+      !sign_getplaced('%', {group: 'lsp'})[0].signs->empty()),
+      'a sign should be placed')
+
+    assert_equal([len(lines)], sign_getplaced('%', {group: 'lsp'})[0].signs
+      ->mapnew((_, s) => s.lnum))
+    assert_equal(["expected '}'"], lsp#diag#ForLine(bufnr(), len(lines))
+      ->mapnew((_, d) => d.message))
+    assert_equal([len(lines[-1]) + 1],
+      prop_list(len(lines))->mapnew((_, p) => p.col))
+    cursor(1, 1)
+    LspDiagNext
+    assert_equal(len(lines), line('.'))
+  endfor
+enddef
+
 const TRIGGERS = {resolveProvider: false, triggerCharacters: ['.']}
 
 # What Vim asks on its own, rather than 'omnifunc': "keys" is typed at the end
