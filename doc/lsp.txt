@@ -862,6 +862,20 @@ and so does <CR> when the quickfix window has it mapped already.
 		from then on; running this again goes back to it.  See
 		|lsp-diagnostics|.
 
+						*:LspDiagPrev*
+:[count]LspDiagPrev [{severity}]
+		Move the cursor up to the previous line with a diagnostic, to
+		where the first one on that line starts.  When a [count] is
+		used, do it that many times, as far as there are lines.  With
+		{severity}, only diagnostics of that severity or a more severe
+		one are stopped at: "error", "warning", "info" or "hint", or
+		the start of one of them, such as "e".  The list of |:LspDiag|
+		is not needed.  See |lsp-diagnostic-move|.
+
+						*:LspDiagNext*
+:[count]LspDiagNext [{severity}]
+		The same as |:LspDiagPrev|, down.
+
 						*:LspWorkspaceDiag*
 :LspWorkspaceDiag
 		Put what the server has reported about the workspace by now
@@ -1088,10 +1102,10 @@ than one line is put in whole.
 Stepping from one stop to the next is not bound to anything; these are there
 to bind: >vim9
 
-	imap <F5> <Plug>(lsp-snippet-next)
-	smap <F5> <Plug>(lsp-snippet-next)
-	imap <F6> <Plug>(lsp-snippet-prev)
-	smap <F6> <Plug>(lsp-snippet-prev)
+	imap <F5> <Plug>(lsp-snippet-prev)
+	smap <F5> <Plug>(lsp-snippet-prev)
+	imap <F6> <Plug>(lsp-snippet-next)
+	smap <F6> <Plug>(lsp-snippet-next)
 <
 What a stop stands for is selected in |Select-mode|, so what is typed next
 replaces it; a stop that stands for nothing is only gone to.  The Select mode
@@ -1172,6 +1186,26 @@ is filled in again when the server reports on the buffer once more.
 A report may point at other places that explain it, such as where a name was
 declared the first time.  Those follow their report in the list, indented and
 without a type of their own, and can be in another file.
+
+						*lsp-diagnostic-move*
+|:LspDiagPrev| and |:LspDiagNext| move from one line with a diagnostic to the
+next without a list, the way |[c| and |]c| do in diff mode.  A line is
+stopped at only once however many diagnostics it has, and the place left is
+put in the |jumplist|.  They go by the signs and the highlights, which move
+with the text when it is edited, so they need no new report to find the line.
+					*<Plug>(lsp-diag-prev)*
+					*<Plug>(lsp-diag-next)*
+"(lsp-diag-prev)" and "(lsp-diag-next)" do the same in Normal and Visual
+mode, taking a count and stopping at every severity.  Nothing is bound to
+them; map them where they belong, and the commands for a severity: >vim9
+
+	nmap [e <Plug>(lsp-diag-prev)
+	nmap ]e <Plug>(lsp-diag-next)
+	nnoremap [E <Cmd>execute v:count1 'LspDiagPrev error'<CR>
+	nnoremap ]E <Cmd>execute v:count1 'LspDiagNext error'<CR>
+<
+A large count reaches the first or the last one: "999[e" goes to the first
+diagnostic in the buffer when the cursor is below it.
 
 These highlight groups are used.  Each is linked to an existing group and can
 be given a look of its own with |:highlight|:

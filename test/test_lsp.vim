@@ -382,6 +382,113 @@ def g:Test_the_diagnostic_location_list_follows_the_reports()
   win_execute(other, 'close')
 enddef
 
+# Line 2 has an info item and an error, line 4 a warning and line 6 a hint.
+def StartWithSeverities(): bool
+  def At(line: number, character: number, severity: number): dict<any>
+    return {range: {start: {line: line, character: character},
+      end: {line: line, character: character + 3}}, severity: severity,
+      message: 'severity ' .. severity}
+  enddef
+  var ok = t.StartServer({
+    capabilities: SYNC,
+    notify: [{method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: [
+        At(1, 0, 3), At(1, 4, 1), At(3, 4, 2), At(5, 0, 4)]}}],
+  }, ['int one;', 'int two;', 'int three;', 'int four;', 'int five;',
+    'int six;'])
+  return ok && t.WaitFor(() =>
+    len(sign_getplaced('%', {group: 'lsp'})[0].signs) == 4)
+enddef
+
+# A line is stopped at once, at the first diagnostic on it.  A count goes as
+# far as there are lines.
+def g:Test_LspDiagNext_and_LspDiagPrev_go_from_line_to_line()
+  assert_true(StartWithSeverities(), 'the signs should be placed')
+
+  cursor(1, 1)
+  var seen: list<list<number>> = []
+  for _ in range(3)
+    LspDiagNext
+    seen->add([line('.'), col('.')])
+  endfor
+  assert_equal([[2, 1], [4, 5], [6, 1]], seen)
+  LspDiagNext
+  assert_equal([6, 1], [line('.'), col('.')])
+  assert_equal('lsp: no diagnostic below this line', LastMessage())
+
+  LspDiagPrev
+  assert_equal([4, 5], [line('.'), col('.')])
+  normal! ``
+  assert_equal([6, 1], [line('.'), col('.')], 'the jumplist has the start')
+
+  :9LspDiagPrev
+  assert_equal([2, 1], [line('.'), col('.')])
+  LspDiagPrev
+  assert_equal('lsp: no diagnostic above this line', LastMessage())
+  :2LspDiagNext
+  assert_equal([6, 1], [line('.'), col('.')])
+enddef
+
+def g:Test_LspDiagNext_stops_at_what_is_as_severe_as_asked()
+  assert_true(StartWithSeverities(), 'the signs should be placed')
+
+  cursor(1, 1)
+  LspDiagNext error
+  assert_equal([2, 5], [line('.'), col('.')], 'the error, not the info item')
+  LspDiagNext error
+  assert_equal([2, 5], [line('.'), col('.')])
+  LspDiagNext warning
+  assert_equal([4, 5], [line('.'), col('.')])
+  LspDiagNext info
+  assert_equal([4, 5], [line('.'), col('.')], 'a hint is less severe')
+  LspDiagPrev info
+  assert_equal([2, 1], [line('.'), col('.')])
+
+  # The start of the name is enough.
+  LspDiagNext w
+  assert_equal([4, 5], [line('.'), col('.')])
+  LspDiagPrev err
+  assert_equal([2, 5], [line('.'), col('.')])
+
+  LspDiagNext bogus
+  assert_equal([2, 5], [line('.'), col('.')])
+  assert_equal('lsp: not a severity: bogus', LastMessage())
+  LspDiagNext errors
+  assert_equal('lsp: not a severity: errors', LastMessage())
+  assert_equal(['error', 'warning', 'info', 'hint'],
+    getcompletion('LspDiagNext ', 'cmdline'))
+  assert_equal(['warning'], getcompletion('LspDiagPrev w', 'cmdline'))
+enddef
+
+# The marks move with the text before the server reports again, and so does
+# where the mappings go.  In Visual mode the selection is taken along.
+def g:Test_the_diagnostic_mappings_follow_the_marks()
+  assert_true(StartWithSeverities(), 'the signs should be placed')
+
+  append(0, 'int zero;')
+  cursor(1, 1)
+  execute "normal \<Plug>(lsp-diag-next)"
+  assert_equal([3, 1], [line('.'), col('.')])
+  execute "normal 2\<Plug>(lsp-diag-next)"
+  assert_equal([7, 1], [line('.'), col('.')])
+  execute "normal \<Plug>(lsp-diag-prev)"
+  assert_equal([5, 5], [line('.'), col('.')])
+
+  cursor(1, 1)
+  execute "normal v\<Plug>(lsp-diag-next)\<Esc>"
+  assert_equal([[1, 1], [3, 1]], [getpos("'<")[1 : 2], getpos("'>")[1 : 2]])
+  normal! ``
+  assert_equal([1, 1], [line('.'), col('.')])
+
+  # The mapping for a severity that the help suggests.
+  nnoremap ]E <Cmd>execute v:count1 'LspDiagNext warning'<CR>
+  defer execute('nunmap ]E')
+  normal ]E
+  assert_equal([3, 5], [line('.'), col('.')])
+  normal 2]E
+  assert_equal([5, 5], [line('.'), col('.')])
+enddef
+
 const TRIGGERS = {resolveProvider: false, triggerCharacters: ['.']}
 
 # What Vim asks on its own, rather than 'omnifunc': "keys" is typed at the end
@@ -699,21 +806,21 @@ def g:Test_the_stops_of_a_snippet_are_stepped_through()
     replies: {'textDocument/completion': {isIncomplete: false, items: [ITEM]}},
   }, ['int main(void)', '{', '    dem', '}']))
 
-  imap <buffer> <F5> <Plug>(lsp-snippet-next)
-  smap <buffer> <F5> <Plug>(lsp-snippet-next)
-  imap <buffer> <F6> <Plug>(lsp-snippet-prev)
-  smap <buffer> <F6> <Plug>(lsp-snippet-prev)
+  imap <buffer> <F5> <Plug>(lsp-snippet-prev)
+  smap <buffer> <F5> <Plug>(lsp-snippet-prev)
+  imap <buffer> <F6> <Plug>(lsp-snippet-next)
+  smap <buffer> <F6> <Plug>(lsp-snippet-next)
 
   cursor(3, 7)
   feedkeys("A\<C-X>\<C-O>\<C-Y>", 'tx')
 
   # Each stop in turn is selected, so what it stands for is typed over, and
   # going back reaches the one before.
-  feedkeys("i\<F5>\<F5>\<F6>A\<Esc>", 'tx')
+  feedkeys("i\<F6>\<F6>\<F5>A\<Esc>", 'tx')
   assert_equal('    demo(A, int b)', getline(3))
 
   # "$0" comes after the numbered ones, wherever it is written.
-  feedkeys("i\<F5>B\<F5>!\<Esc>", 'tx')
+  feedkeys("i\<F6>B\<F6>!\<Esc>", 'tx')
   assert_equal('    demo(A, B)!', getline(3))
 enddef
 
@@ -733,13 +840,13 @@ def g:Test_the_next_snippet_starts_at_its_own_first_stop()
     replies: {'textDocument/completion': {isIncomplete: false, items: [ITEM]}},
   }, ['int main(void)', '{', '    dem', '}']))
 
-  imap <buffer> <F5> <Plug>(lsp-snippet-next)
-  smap <buffer> <F5> <Plug>(lsp-snippet-next)
+  imap <buffer> <F6> <Plug>(lsp-snippet-next)
+  smap <buffer> <F6> <Plug>(lsp-snippet-next)
 
   # Step into the first one, so that there is something to be left behind.
   cursor(3, 7)
   feedkeys("A\<C-X>\<C-O>\<C-Y>", 'tx')
-  feedkeys("i\<F5>\<F5>\<Esc>", 'tx')
+  feedkeys("i\<F6>\<F6>\<Esc>", 'tx')
 
   # Another one, with a line of its own above it: taking an item with CTRL-Y
   # while the cursor is moved from CompleteDone copies a character from the

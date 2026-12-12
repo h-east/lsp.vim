@@ -6,6 +6,8 @@
 :LspDeclaration	lsp.txt	/*:LspDeclaration*
 :LspDefinition	lsp.txt	/*:LspDefinition*
 :LspDiag	lsp.txt	/*:LspDiag*
+:LspDiagNext	lsp.txt	/*:LspDiagNext*
+:LspDiagPrev	lsp.txt	/*:LspDiagPrev*
 :LspDocumentLink	lsp.txt	/*:LspDocumentLink*
 :LspDocumentLinkInfo	lsp.txt	/*:LspDocumentLinkInfo*
 :LspDocumentLinkOpen	lsp.txt	/*:LspDocumentLinkOpen*
@@ -36,6 +38,8 @@
 :LspWorkspaceDiag	lsp.txt	/*:LspWorkspaceDiag*
 :LspWorkspaceFolderAdd	lsp.txt	/*:LspWorkspaceFolderAdd*
 :LspWorkspaceFolderRemove	lsp.txt	/*:LspWorkspaceFolderRemove*
+<Plug>(lsp-diag-next)	lsp.txt	/*<Plug>(lsp-diag-next)*
+<Plug>(lsp-diag-prev)	lsp.txt	/*<Plug>(lsp-diag-prev)*
 <Plug>(lsp-selection-expand)	lsp.txt	/*<Plug>(lsp-selection-expand)*
 <Plug>(lsp-selection-shrink)	lsp.txt	/*<Plug>(lsp-selection-shrink)*
 LspAttached	lsp.txt	/*LspAttached*
@@ -77,6 +81,7 @@ lsp-completion	lsp.txt	/*lsp-completion*
 lsp-config-per-filetype	lsp.txt	/*lsp-config-per-filetype*
 lsp-configuration	lsp.txt	/*lsp-configuration*
 lsp-contents	lsp.txt	/*lsp-contents*
+lsp-diagnostic-move	lsp.txt	/*lsp-diagnostic-move*
 lsp-diagnostics	lsp.txt	/*lsp-diagnostics*
 lsp-document-link	lsp.txt	/*lsp-document-link*
 lsp-events	lsp.txt	/*lsp-events*

@@ -240,6 +240,8 @@ Only what a server offers is asked for, so what you get depends on the server.
 |  | `:LspOutline` | The symbols in this buffer, into the quickfix list |
 |  | `:LspSymbol {query}` | Search the workspace for symbols |
 |  | `:LspDiag` | The diagnostics, into the quickfix list |
+|  | `:LspDiagPrev [{severity}]` | Up to the previous line with a diagnostic |
+|  | `:LspDiagNext [{severity}]` | Down to the next line with a diagnostic |
 |  | `:LspWorkspaceDiag` | The diagnostics for the workspace, into the quickfix list |
 | Changing | `:LspCodeAction` | Offer what the server can do here |
 |  | `:LspRename [{name}]` | Rename the symbol everywhere |

@@ -332,6 +332,50 @@ export def EchoAtCursor()
   echo util.Truncate(text, v:echospace)
 enddef
 
+# What |:LspDiagPrev| and |:LspDiagNext| take, the most severe first: the
+# severity LSP gives is one more than the index.
+export const LEVELS = SEVERITY[1 :]->mapnew((_, k) => k.label->tolower())
+
+# The severity that the sign or text property type "name" stands for; "key"
+# is 'sign' or 'prop'.  Index zero repeats the error, and is skipped.
+def SeverityOf(key: string, name: string): number
+  return SEVERITY->indexof((_, k) => k[key] == name, {startidx: 1})
+enddef
+
+# Moves the cursor "count" lines with a diagnostic of "severity" or a more
+# severe one down, or up when not "forward", as far as there are such lines.
+# The lines and columns are those of the marks, which move with the text when
+# it is edited.  Returns false when the cursor cannot move.
+export def Move(forward: bool, count: number, severity: number): bool
+  var bufnr = bufnr('%')
+  var lines = sign_getplaced(bufnr, {group: SIGN_GROUP})[0].signs
+    ->filter((_, s) => SeverityOf('sign', s.name) <= severity)
+    ->mapnew((_, s) => s.lnum)
+    ->sort('n')
+    ->uniq()
+  if !forward
+    lines->reverse()
+  endif
+  var lnum = line('.')
+  for _ in range(count)
+    var i = lines->indexof((_, l) => forward ? l > lnum : l < lnum)
+    if i < 0
+      break
+    endif
+    lnum = lines[i]
+  endfor
+  if lnum == line('.')
+    return false
+  endif
+
+  var cols = prop_list(lnum, {bufnr: bufnr, types: PROP_TYPES})
+    ->filter((_, p) => p.start && SeverityOf('prop', p.type) <= severity)
+    ->mapnew((_, p) => p.col)
+  execute "normal! m'"
+  cursor(lnum, cols->empty() ? 1 : cols->min())
+  return true
+enddef
+
 # A report may point at other places that explain it, such as where a name was
 # declared before.  Those follow it in the list, indented.
 def RelatedEntries(bufnr: number, item: dict<any>,

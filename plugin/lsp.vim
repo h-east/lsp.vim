@@ -43,6 +43,10 @@ def CommandNames(arglead: string, _: string, _: number): list<string>
   return lsp.ServerCommands()->filter((_, c) => c->stridx(arglead) == 0)
 enddef
 
+def DiagLevels(arglead: string, _: string, _: number): list<string>
+  return lsp.DiagLevels()->filter((_, l) => l->stridx(arglead) == 0)
+enddef
+
 command! -bar LspStart      lsp.Attach(true)
 command! -bar LspStop       lsp.Stop(true)
 command! -bar -bang LspStatus lsp.Status(<bang>0 ? true : false)
@@ -85,14 +89,20 @@ command! -bar -nargs=? -complete=file LspRenameFile lsp.RenameFile(<q-args>)
 command! -bar -range LspCodeAction lsp.CodeAction(<line1>, <line2>)
 command! -bar LspSignature  lsp.Signature()
 command! -bar LspDiag       lsp.Diagnostics()
+command! -bar -count=1 -nargs=? -complete=customlist,DiagLevels LspDiagPrev {
+  lsp.DiagMove(false, <count>, <q-args>)
+}
+command! -bar -count=1 -nargs=? -complete=customlist,DiagLevels LspDiagNext {
+  lsp.DiagMove(true, <count>, <q-args>)
+}
 command! -bar LspWorkspaceDiag lsp.WorkspaceDiagnostics()
 command! -bar LspLog        lsp.Log()
 
 # Nothing is bound to these; see |lsp-snippet|.
-inoremap <expr> <Plug>(lsp-snippet-next) lsp.SnippetKeys(1)
 inoremap <expr> <Plug>(lsp-snippet-prev) lsp.SnippetKeys(-1)
-snoremap <expr> <Plug>(lsp-snippet-next) lsp.SnippetKeys(1)
+inoremap <expr> <Plug>(lsp-snippet-next) lsp.SnippetKeys(1)
 snoremap <expr> <Plug>(lsp-snippet-prev) lsp.SnippetKeys(-1)
+snoremap <expr> <Plug>(lsp-snippet-next) lsp.SnippetKeys(1)
 
 # Nor to this one; see |lsp-document-link|.
 nnoremap <silent> <Plug>(lsp-document-link) <Cmd>LspDocumentLinkOpen<CR>
@@ -101,6 +111,12 @@ nnoremap <silent> <Plug>(lsp-document-link) <Cmd>LspDocumentLinkOpen<CR>
 nnoremap <silent> <Plug>(lsp-selection-expand) <Cmd>call lsp#SelectionExpand()<CR>
 xnoremap <silent> <Plug>(lsp-selection-expand) <Cmd>call lsp#SelectionExpand()<CR>
 xnoremap <silent> <Plug>(lsp-selection-shrink) <Cmd>call lsp#SelectionShrink()<CR>
+
+# Nor to these; see |lsp-diagnostic-move|.
+nnoremap <silent> <Plug>(lsp-diag-prev) <Cmd>call lsp#DiagMove(0, v:count1)<CR>
+xnoremap <silent> <Plug>(lsp-diag-prev) <Cmd>call lsp#DiagMove(0, v:count1)<CR>
+nnoremap <silent> <Plug>(lsp-diag-next) <Cmd>call lsp#DiagMove(1, v:count1)<CR>
+xnoremap <silent> <Plug>(lsp-diag-next) <Cmd>call lsp#DiagMove(1, v:count1)<CR>
 
 # Kept out of the autoload script, because reaching that script is what this
 # decides: a file nothing is configured for leaves the plugin asleep.
