@@ -1161,6 +1161,12 @@ report covers, and the message itself on the message line while the cursor is
 on that line.  A line without a diagnostic leaves the message line alone
 rather than clearing it, so this does not wipe out other messages.
 
+Of the diagnostics on the cursor line, the message shown is that of the one
+nearest to the cursor, one the cursor is in being the nearest of all.  Of
+those as near, the most severe one is shown, and of those as severe, the one
+covering the least text.  "(+1)" and the like after it tell how many others
+are as near; |:LspDiag| lists them all.
+
 A server that waits to be asked is asked once the typing has stopped for a
 moment, and not before Insert mode is left: what is typed comes first.  It is
 handed back the "resultId" of its last report, which is how it can answer that

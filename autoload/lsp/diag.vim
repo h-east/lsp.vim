@@ -103,21 +103,22 @@ def Kind(item: dict<any>): dict<any>
   return SEVERITY[severity > 0 && severity < len(SEVERITY) ? severity : 0]
 enddef
 
-# Where "pos" of a report is in the buffer.  One about something missing at
-# the end of the file may point past the last line; it is put at the end of
-# that line.
-def PosIn(bufnr: number, pos: dict<any>, encoding: string): list<number>
+# The line count comes with a list of every sign in the buffer, so it is
+# taken once for all the reports.
+def LastLine(bufnr: number): number
+  return getbufinfo(bufnr)->get(0, {})->get('linecount', 0)
+enddef
+
+# Where "pos" of a report is in the buffer, whose last line is "last".  One
+# about something missing at the end of the file may point past the last
+# line; it is put at the end of that line.
+def PosIn(bufnr: number, pos: dict<any>, encoding: string,
+    last: number): list<number>
   var [lnum, col] = util.PosFromLsp(bufnr, pos, encoding)
-  var last = getbufinfo(bufnr)->get(0, {})->get('linecount', 0)
   if last == 0 || lnum <= last
     return [lnum, col]
   endif
   return [last, getbufline(bufnr, last)[0]->len() + 1]
-enddef
-
-def StartLine(bufnr: number, server: string, item: dict<any>): number
-  return PosIn(bufnr, item->get('range', {})->get('start', {}),
-    EncodingFor(bufnr, server))[0]
 enddef
 
 # Nothing has been drawn before the types are there, and asking to remove a
@@ -131,10 +132,12 @@ def Erase(bufnr: number)
 enddef
 
 # Where an item is marked: [lnum, col, end_lnum, end_col].
-def Span(bufnr: number, encoding: string, item: dict<any>): list<number>
+def Span(bufnr: number, encoding: string, item: dict<any>,
+    last: number): list<number>
   var range = item->get('range', {})
-  var [lnum, col] = PosIn(bufnr, range->get('start', {}), encoding)
-  var [end_lnum, end_col] = PosIn(bufnr, range->get('end', {}), encoding)
+  var [lnum, col] = PosIn(bufnr, range->get('start', {}), encoding, last)
+  var [end_lnum, end_col] = PosIn(bufnr, range->get('end', {}), encoding,
+    last)
   # A zero-width range would not be visible, widen it to one character.
   if end_lnum == lnum && end_col <= col
     end_col = col + 1
@@ -163,11 +166,12 @@ def Draw(bufnr: number)
   # "<lnum>": [item, span] for each mark wanted on the line.
   var wanted: dict<list<list<any>>> = {}
   var reported = Reported(bufnr)
+  var last = LastLine(bufnr)
   for server in Servers(bufnr)
     var encoding = EncodingFor(bufnr, server)
     for item in reported[server]
       var kind = Kind(item)
-      var span = Span(bufnr, encoding, item)
+      var span = Span(bufnr, encoding, item, last)
       signs->add({buffer: bufnr, group: SIGN_GROUP, lnum: span[0],
         name: kind.sign, priority: kind.priority})
       var key = string(span[0])
@@ -238,10 +242,11 @@ export def Redraw(bufnr: number, lnum: number)
   endif
   var marks: list<list<any>> = []
   var reported = Reported(bufnr)
+  var last = LastLine(bufnr)
   for server in Servers(bufnr)
     var encoding = EncodingFor(bufnr, server)
     for item in reported[server]
-      var span = Span(bufnr, encoding, item)
+      var span = Span(bufnr, encoding, item, last)
       if span[0] > lnum || span[2] < lnum
         continue
       elseif span[0] != span[2]
@@ -304,14 +309,48 @@ def Drop(bufnr: number)
   endif
 enddef
 
-export def ForLine(bufnr: number, lnum: number): list<dict<any>>
-  var out: list<dict<any>> = []
-  var reported = Reported(bufnr)
-  for server in Servers(bufnr)
-    out += reported[server]->copy()
-      ->filter((_, item) => StartLine(bufnr, server, item) == lnum)
+# Orders "a" and "b", each [keys, item], by their keys.
+def ByKeys(a: list<any>, b: list<any>): number
+  for i in range(len(a[0]))
+    if a[0][i] != b[0][i]
+      return a[0][i] - b[0][i]
+    endif
   endfor
-  return out
+  return 0
+enddef
+
+# The diagnostic shown for the cursor at "lnum" and "col", out of those that
+# start on that line: the nearest one, one the cursor is in counting as the
+# nearest of all; of those as near, the most severe, then the narrowest.
+# Returns {item: it, more: how many others are as near}, empty when the line
+# has none.
+export def AtCursor(bufnr: number, lnum: number, col: number): dict<any>
+  var found: list<list<any>> = []
+  var reported = Reported(bufnr)
+  var last = LastLine(bufnr)
+  for server in Servers(bufnr)
+    var encoding = EncodingFor(bufnr, server)
+    for item in reported[server]
+      # Only the reports on the line have their columns worked out, which
+      # costs; one past the last line counts as on that line.
+      var from = item->get('range', {})->get('start', {})->get('line', 0) + 1
+      if from != lnum && !(lnum == last && from > last)
+        continue
+      endif
+      var [l, c, el, ec] = Span(bufnr, encoding, item, last)
+      var near = col < c ? c - col
+        : el > l || col < ec ? 0
+        : col - ec + 1
+      found->add([[near, SeverityOf('prop', Kind(item).prop), el - l, ec - c,
+        len(found)], item])
+    endfor
+  endfor
+  if found->empty()
+    return {}
+  endif
+  found->sort(ByKeys)
+  var farther = found->indexof((_, f) => f[0][0] != found[0][0][0])
+  return {item: found[0][1], more: (farther < 0 ? len(found) : farther) - 1}
 enddef
 
 # A code action request carries these, so the server knows which reports it is
@@ -330,17 +369,18 @@ export def ForRange(bufnr: number, server: string, first: number,
     })
 enddef
 
-# Show the first diagnostic on the cursor line.  A line without one is left
+# Show the diagnostic nearest to the cursor, and after it how many others are
+# as near, which a long message does not push out.  A line without one is left
 # alone rather than cleared, so this does not wipe other messages.
 export def EchoAtCursor()
-  var items = ForLine(bufnr('%'), line('.'))
-  if items->empty()
+  var at = AtCursor(bufnr('%'), line('.'), col('.'))
+  if at->empty()
     return
   endif
-  var item = items[0]
-  var text = printf('%s: %s', Kind(item).label,
-    item->get('message', '')->substitute('\n', ' ', 'g'))
-  echo util.Truncate(text, v:echospace)
+  var text = printf('%s: %s', Kind(at.item).label,
+    at.item->get('message', '')->substitute('\n', ' ', 'g'))
+  var more = at.more > 0 ? printf(' (+%d)', at.more) : ''
+  echo util.Truncate(text, v:echospace - strdisplaywidth(more)) .. more
 enddef
 
 # What |:LspDiagPrev| and |:LspDiagNext| take, the most severe first: the

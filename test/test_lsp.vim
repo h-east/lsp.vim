@@ -509,14 +509,47 @@ def g:Test_a_diagnostic_past_the_last_line_is_on_the_last_one()
 
     assert_equal([len(lines)], sign_getplaced('%', {group: 'lsp'})[0].signs
       ->mapnew((_, s) => s.lnum))
-    assert_equal(["expected '}'"], lsp#diag#ForLine(bufnr(), len(lines))
-      ->mapnew((_, d) => d.message))
+    assert_equal("expected '}'",
+      lsp#diag#AtCursor(bufnr(), len(lines), 1).item.message)
     assert_equal([len(lines[-1]) + 1],
       prop_list(len(lines))->mapnew((_, p) => p.col))
     cursor(1, 1)
     LspDiagNext
     assert_equal(len(lines), line('.'))
   endfor
+enddef
+
+# Of the diagnostics on the cursor line, the one shown is the nearest to the
+# cursor, then the most severe, then the narrowest, with how many others are
+# as near.
+def g:Test_the_diagnostic_shown_is_the_one_at_the_cursor()
+  def At(from: number, to: number, severity: number,
+      message: string): dict<any>
+    return {range: {start: {line: 1, character: from},
+      end: {line: 1, character: to}}, severity: severity, message: message}
+  enddef
+  assert_true(t.StartServer({
+    capabilities: SYNC,
+    notify: [{method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: [
+        At(4, 12, 2, 'wide'), At(4, 5, 1, 'H'), At(9, 10, 1, 'C'),
+        At(9, 10, 1, 'C again')]}}],
+  }, ['void G() {', '    H(), C();', '}']))
+  assert_true(t.WaitFor(() =>
+    !sign_getplaced('%', {group: 'lsp'})[0].signs->empty()),
+    'the signs should be placed')
+
+  var Shown = (col: number) => lsp#diag#AtCursor(bufnr(), 2, col)
+    ->mapnew((k, v) => k == 'item' ? v.message : v)
+  assert_equal({item: 'H', more: 1}, Shown(1), 'before both H and wide')
+  assert_equal({item: 'H', more: 1}, Shown(5), 'on both H and wide')
+  assert_equal({item: 'wide', more: 0}, Shown(7), 'on wide only')
+  assert_equal({item: 'C', more: 2}, Shown(10), 'the first of two the same')
+  assert_equal({item: 'wide', more: 0}, Shown(13), 'just past wide')
+  assert_equal({}, lsp#diag#AtCursor(bufnr(), 1, 1))
+
+  cursor(2, 10)
+  assert_equal("\nError: C (+2)", execute('call lsp#diag#EchoAtCursor()'))
 enddef
 
 const TRIGGERS = {resolveProvider: false, triggerCharacters: ['.']}
