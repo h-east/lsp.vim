@@ -1245,7 +1245,11 @@ on the workspace, see |lsp-workspace-diagnostics|.  When it changes, the
 status lines of the windows showing the buffer are drawn again and
 |LspDiagChanged| is fired, so reading it in 'statusline' is enough: >vim9
 
-	set statusline=%f%=%{get(b:,'lsp_diag_count',{})->get('error','')}
+	def g:LspErrors(): string
+	  var diag = get(b:, 'lsp_diag_count', {})
+	  return diag->empty() ? '' : string(diag.error)
+	enddef
+	set statusline=%f%=%{g:LspErrors()}
 <
 
 These highlight groups are used.  Each is linked to an existing group and can
