@@ -399,8 +399,9 @@ into Vim itself.  Expect it to move at that pace.
 
 ## Contributing
 
-How a report or a patch is best put, and how the tests are run, is in
-[CONTRIBUTING](.github/CONTRIBUTING.md).
+Issue reports are welcome; pull requests from others generally are not.
+[CONTRIBUTING](.github/CONTRIBUTING.md) covers reporting and running the
+tests.
 
 ## Author
 
