@@ -33,13 +33,14 @@ const PROP_TYPES = ['LspDiagErrorText', 'LspDiagWarningText',
 #              drawn again long after the answer arrived
 #   list       where |:LspDiag| put the reports, kept the same as they are;
 #              empty when there is no such list
+#   listed     the reports in the order of that list
 var buffers: dict<dict<any>> = {}
 
 # The record of a buffer, made when there is none yet.
 def Record(bufnr: number): dict<any>
   var key = string(bufnr)
   if !buffers->has_key(key)
-    buffers[key] = {reports: {}, encodings: {}, list: {}}
+    buffers[key] = {reports: {}, encodings: {}, list: {}, listed: []}
   endif
   return buffers[key]
 enddef
@@ -319,6 +320,35 @@ def ByKeys(a: list<any>, b: list<any>): number
   return 0
 enddef
 
+# Every report on a buffer with where it is, [lnum, col, end_lnum, end_col],
+# in the order they are moved through and listed in: by where they start, then
+# the most severe, then the narrowest.  An unloaded buffer has no lines to
+# count a character offset in, so there the protocol's columns are taken.
+def Sorted(bufnr: number): list<dict<any>>
+  var found: list<list<any>> = []
+  var loaded = bufloaded(bufnr)
+  var reported = Reported(bufnr)
+  var last = LastLine(bufnr)
+  for server in Servers(bufnr)
+    var encoding = EncodingFor(bufnr, server)
+    for item in reported[server]
+      var span: list<number>
+      if loaded
+        span = Span(bufnr, encoding, item, last)
+      else
+        var range = item->get('range', {})
+        var [start, end] = [range->get('start', {}), range->get('end', {})]
+        span = [start->get('line', 0) + 1, start->get('character', 0) + 1,
+          end->get('line', 0) + 1, end->get('character', 0) + 1]
+      endif
+      found->add([[span[0], span[1], SeverityOf('prop', Kind(item).prop),
+        span[2] - span[0], span[3] - span[1]],
+        {item: item, encoding: encoding, span: span}])
+    endfor
+  endfor
+  return found->sort(ByKeys)->mapnew((_, f) => f[1])
+enddef
+
 # The diagnostic shown for the cursor at "lnum" and "col", out of those that
 # start on that line: the nearest one, one the cursor is in counting as the
 # nearest of all; of those as near, the most severe, then the narrowest.
@@ -369,17 +399,51 @@ export def ForRange(bufnr: number, server: string, first: number,
     })
 enddef
 
-# Show the diagnostic nearest to the cursor, and after it how many others are
-# as near, which a long message does not push out.  A line without one is left
-# alone rather than cleared, so this does not wipe other messages.
-export def EchoAtCursor()
-  var at = AtCursor(bufnr('%'), line('.'), col('.'))
-  if at->empty()
-    return
+# The diagnostic |:LspDiagNext| or |:LspDiagPrev| last moved to: {winid,
+# bufnr, tick, lnum, col, item, n, total}, "n" counting from zero among the
+# "total" that start where it does.  It is forgotten when the buffer is
+# changed and once the cursor is seen elsewhere, so that coming back to the
+# place does not bring it back.
+var stepped: dict<any> = {}
+
+def Stepped(): dict<any>
+  var bufnr = bufnr('%')
+  if !stepped->empty() && (stepped.winid != win_getid()
+      || stepped.bufnr != bufnr
+      || stepped.tick != getbufvar(bufnr, 'changedtick')
+      || [stepped.lnum, stepped.col] != [line('.'), col('.')]
+      || AllFor(bufnr)->indexof((_, i) => i is stepped.item) < 0)
+    stepped = {}
   endif
-  var text = printf('%s: %s', Kind(at.item).label,
+  return stepped
+enddef
+
+def StepTo(to: dict<any>): dict<any>
+  var bufnr = bufnr('%')
+  return to.item->empty() ? {} : {winid: win_getid(), bufnr: bufnr,
+    tick: getbufvar(bufnr, 'changedtick'), lnum: to.lnum, col: to.col,
+    item: to.item, n: to.n, total: to.total}
+enddef
+
+# Show the diagnostic nearest to the cursor, and after it how many others are
+# as near, which a long message does not push out.  Where a move stopped, it
+# is the one moved to instead, with where it is among those starting there in
+# front, which stays in place while they are gone through.  A line without one
+# is left alone rather than cleared, so this does not wipe other messages.
+export def EchoAtCursor()
+  var at = Stepped()
+  var [where, more] = ['', '']
+  if !at->empty()
+    where = at.total > 1 ? printf('(%d/%d) ', at.n + 1, at.total) : ''
+  else
+    at = AtCursor(bufnr('%'), line('.'), col('.'))
+    if at->empty()
+      return
+    endif
+    more = at.more > 0 ? printf(' (+%d)', at.more) : ''
+  endif
+  var text = printf('%s%s: %s', where, Kind(at.item).label,
     at.item->get('message', '')->substitute('\n', ' ', 'g'))
-  var more = at.more > 0 ? printf(' (+%d)', at.more) : ''
   echo util.Truncate(text, v:echospace - strdisplaywidth(more)) .. more
 enddef
 
@@ -393,66 +457,125 @@ def SeverityOf(key: string, name: string): number
   return SEVERITY->indexof((_, k) => k[key] == name, {startidx: 1})
 enddef
 
-# Moves the cursor "count" lines with a diagnostic of "severity" or a more
-# severe one down, or up when not "forward", as far as there are such lines.
-# The lines and columns are those of the marks, which move with the text when
-# it is edited.  Returns false when the cursor cannot move.
+# Where a move can stop in the buffer for diagnostics of "severity" or a more
+# severe one, in order: {lnum, col, item, n, total}, once for each diagnostic
+# starting there.  The places are those of the marks, which move with the text
+# when it is edited; a line with a sign but no highlight is stopped at in the
+# first column.  The reports are matched to them in order when there are as
+# many places as there are reported, and by place otherwise.  A place no
+# report matches has an empty "item".
+def Stops(bufnr: number, severity: number): list<dict<any>>
+  var places: list<list<number>> = prop_list(1, {bufnr: bufnr, end_lnum: -1,
+      types: PROP_TYPES})
+    ->filter((_, p) => p.start && SeverityOf('prop', p.type) <= severity)
+    ->mapnew((_, p) => [p.lnum, p.col])
+  var marked = places->mapnew((_, p) => p[0])
+  for s in sign_getplaced(bufnr, {group: SIGN_GROUP})[0].signs
+    if SeverityOf('sign', s.name) <= severity && marked->index(s.lnum) < 0
+      places->add([s.lnum, 1])
+    endif
+  endfor
+  places->sort((a, b) => a[0] != b[0] ? a[0] - b[0] : a[1] - b[1])->uniq()
+
+  # "<lnum> <col>": the reports starting there.
+  var at: dict<list<dict<any>>> = {}
+  var starts: list<string> = []
+  for r in Sorted(bufnr)
+    if SeverityOf('prop', Kind(r.item).prop) > severity
+      continue
+    endif
+    var key = $'{r.span[0]} {r.span[1]}'
+    if !at->has_key(key)
+      at[key] = []
+      starts->add(key)
+    endif
+    at[key]->add(r.item)
+  endfor
+  var stops: list<dict<any>> = []
+  for k in range(len(places))
+    var [lnum, col] = places[k]
+    var key = len(places) == len(starts) ? starts[k] : $'{lnum} {col}'
+    var items = at->get(key, [])
+    var total = max([len(items), 1])
+    for n in range(total)
+      stops->add({lnum: lnum, col: col, item: items->get(n, {}), n: n,
+        total: total})
+    endfor
+  endfor
+  return stops
+enddef
+
+# Moves the cursor "count" diagnostics of "severity" or a more severe one
+# forward, or back when not "forward", as far as there are such diagnostics.
+# Those starting at the same place are gone through one by one with the
+# cursor staying there.  Returns false when there is nothing to move to.
 export def Move(forward: bool, count: number, severity: number): bool
   var bufnr = bufnr('%')
-  var lines = sign_getplaced(bufnr, {group: SIGN_GROUP})[0].signs
-    ->filter((_, s) => SeverityOf('sign', s.name) <= severity)
-    ->mapnew((_, s) => s.lnum)
-    ->sort('n')
-    ->uniq()
-  if !forward
-    lines->reverse()
+  var stops = Stops(bufnr, severity)
+  var [lnum, col] = [line('.'), col('.')]
+  var at = Stepped()
+  var here = at->empty() ? -1
+    : stops->indexof((_, s) => s.lnum == lnum && s.col == col
+      && s.item is at.item)
+  var i: number
+  if here >= 0
+    i = here + (forward ? 1 : -1)
+  elseif forward
+    # The cursor at the start of a diagnostic is at the first one there.
+    i = stops->indexof((_, s) => s.lnum > lnum
+      || (s.lnum == lnum && (s.col > col || (s.col == col && s.n > 0))))
+  else
+    i = len(stops) - 1
+    while i >= 0 && (stops[i].lnum > lnum
+        || (stops[i].lnum == lnum && stops[i].col >= col))
+      i -= 1
+    endwhile
   endif
-  var lnum = line('.')
-  for _ in range(count)
-    var i = lines->indexof((_, l) => forward ? l > lnum : l < lnum)
-    if i < 0
-      break
-    endif
-    lnum = lines[i]
-  endfor
-  if lnum == line('.')
+  if i < 0 || i >= len(stops)
     return false
   endif
+  i = forward ? min([i + count - 1, len(stops) - 1]) : max([i - count + 1, 0])
 
-  var cols = prop_list(lnum, {bufnr: bufnr, types: PROP_TYPES})
-    ->filter((_, p) => p.start && SeverityOf('prop', p.type) <= severity)
-    ->mapnew((_, p) => p.col)
-  execute "normal! m'"
-  cursor(lnum, cols->empty() ? 1 : cols->min())
-  Select(bufnr, lnum, severity)
+  var to = stops[i]
+  if [to.lnum, to.col] != [lnum, col]
+    execute "normal! m'"
+    cursor(to.lnum, to.col)
+  endif
+  stepped = StepTo(to)
+  Select(bufnr, to.item)
+  EchoAtCursor()
   return true
 enddef
 
-# The list |:LspDiag| made for the buffer gets the leftmost diagnostic on line
-# "lnum" of "severity" or a more severe one selected, so that |:cnext| goes on
-# from there.  A location list is changed only by a move in the window it
-# belongs to.  The list stays where it is on the stack.  Its lines move with
-# the text as the marks do.
-def Select(bufnr: number, lnum: number, severity: number)
-  var where = buffers->get(string(bufnr), {})->get('list', {})
-  if !util.ListAlive(where) || (where.loclist && where.winid != win_getid())
+# The list |:LspDiag| made for the buffer gets diagnostic "item" selected, so
+# that |:cnext| goes on from there.  A location list is changed only by a move
+# in the window it belongs to.  The list stays where it is on the stack.
+def Select(bufnr: number, item: dict<any>)
+  var record = buffers->get(string(bufnr), {})
+  var where = record->get('list', {})
+  if item->empty() || !util.ListAlive(where)
+      || (where.loclist && where.winid != win_getid())
+    return
+  endif
+  var nth = record.listed->indexof((_, i) => i is item)
+  if nth < 0
     return
   endif
   var what = {id: where.id, items: 0}
   var items = where.loclist ? getloclist(where.winid, what).items
     : getqflist(what).items
-  # The related information has no type.  Each server's reports are in the
-  # order of the columns, but not all of them together.
-  var types = SEVERITY[1 : severity]->mapnew((_, k) => k.qf)
+  # The related information has no type.
   var idx = 0
-  for i in range(len(items))
-    var e = items[i]
-    if e.bufnr == bufnr && e.lnum == lnum && types->index(e.type) >= 0
-        && (idx == 0 || e.col < items[idx - 1].col)
-      idx = i + 1
+  for e in items
+    idx += 1
+    if !e.type->empty()
+      nth -= 1
+      if nth < 0
+        break
+      endif
     endif
   endfor
-  if idx == 0
+  if nth >= 0
     return
   elseif where.loclist
     setloclist(where.winid, [], 'a', {id: where.id, idx: idx})
@@ -508,34 +631,46 @@ export def Entries(path: string, items: list<any>,
   var diags: list<dict<any>> = items->copy()
     ->filter((_, item) => type(item) == v:t_dict)
   for item in diags->sort(ByStart)
-    var start = item->get('range', {})->get('start', {})
-    var lnum = start->get('line', 0) + 1
-    var col = start->get('character', 0) + 1
-    if bufnr > 0 && bufloaded(bufnr)
-      [lnum, col] = util.PosFromLsp(bufnr, start, encoding)
-    endif
-    var source = item->get('source', '')
-    entries->add({
-      filename: path,
-      lnum: lnum,
-      col: col,
-      type: Kind(item).qf,
-      text: (source->empty() ? '' : '[' .. source .. '] ')
-        .. item->get('message', '')->substitute('\n', ' ', 'g'),
-    })
-    if bufnr > 0
-      entries += RelatedEntries(bufnr, item, encoding)
-    endif
+    entries += EntriesOf(path, bufnr, item, encoding)
   endfor
   return entries
 enddef
 
+# The entry of report "item" on the file "path", whose buffer is "bufnr" if
+# there is one, followed by those of its related information.
+def EntriesOf(path: string, bufnr: number, item: dict<any>,
+    encoding: string): list<dict<any>>
+  var start = item->get('range', {})->get('start', {})
+  var lnum = start->get('line', 0) + 1
+  var col = start->get('character', 0) + 1
+  if bufnr > 0 && bufloaded(bufnr)
+    [lnum, col] = util.PosFromLsp(bufnr, start, encoding)
+  endif
+  var source = item->get('source', '')
+  var entries = [{
+    filename: path,
+    lnum: lnum,
+    col: col,
+    type: Kind(item).qf,
+    text: (source->empty() ? '' : '[' .. source .. '] ')
+      .. item->get('message', '')->substitute('\n', ' ', 'g'),
+  }]
+  if bufnr > 0
+    entries += RelatedEntries(bufnr, item, encoding)
+  endif
+  return entries
+enddef
+
+# The entries of what all the servers reported on a buffer, in the order the
+# moves go through them, and that order kept in its record.
 def ListEntries(bufnr: number): list<dict<any>>
-  var reported = Reported(bufnr)
+  var sorted = Sorted(bufnr)
+  if buffers->has_key(string(bufnr))
+    buffers[string(bufnr)].listed = sorted->mapnew((_, r) => r.item)
+  endif
   var entries: list<dict<any>> = []
-  for server in Servers(bufnr)
-    entries += Entries(bufname(bufnr), reported[server],
-      EncodingFor(bufnr, server))
+  for r in sorted
+    entries += EntriesOf(bufname(bufnr), bufnr, r.item, r.encoding)
   endfor
   return entries
 enddef
@@ -548,6 +683,7 @@ def RefreshList(bufnr: number)
     util.FillList(record.list, ListEntries(bufnr))
   else
     record.list = {}
+    record.listed = []
   endif
 enddef
 

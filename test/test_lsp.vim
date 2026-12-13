@@ -400,21 +400,21 @@ def StartWithSeverities(): bool
     len(sign_getplaced('%', {group: 'lsp'})[0].signs) == 4)
 enddef
 
-# A line is stopped at once, at the first diagnostic on it.  A count goes as
-# far as there are lines.
-def g:Test_LspDiagNext_and_LspDiagPrev_go_from_line_to_line()
+# Every diagnostic is stopped at, where it starts, also the second one on a
+# line.  A count goes as far as there are diagnostics.
+def g:Test_LspDiagNext_and_LspDiagPrev_go_from_diagnostic_to_diagnostic()
   assert_true(StartWithSeverities(), 'the signs should be placed')
 
   cursor(1, 1)
   var seen: list<list<number>> = []
-  for _ in range(3)
+  for _ in range(4)
     LspDiagNext
     seen->add([line('.'), col('.')])
   endfor
-  assert_equal([[2, 1], [4, 5], [6, 1]], seen)
+  assert_equal([[2, 1], [2, 5], [4, 5], [6, 1]], seen)
   LspDiagNext
   assert_equal([6, 1], [line('.'), col('.')])
-  assert_equal('lsp: no diagnostic below this line', LastMessage())
+  assert_equal('lsp: no later diagnostic', LastMessage())
 
   LspDiagPrev
   assert_equal([4, 5], [line('.'), col('.')])
@@ -424,9 +424,88 @@ def g:Test_LspDiagNext_and_LspDiagPrev_go_from_line_to_line()
   :9LspDiagPrev
   assert_equal([2, 1], [line('.'), col('.')])
   LspDiagPrev
-  assert_equal('lsp: no diagnostic above this line', LastMessage())
+  assert_equal('lsp: no earlier diagnostic', LastMessage())
   :2LspDiagNext
-  assert_equal([6, 1], [line('.'), col('.')])
+  assert_equal([4, 5], [line('.'), col('.')])
+
+  # From inside a diagnostic, back goes to where it starts.
+  cursor(2, 6)
+  LspDiagPrev
+  assert_equal([2, 5], [line('.'), col('.')])
+  cursor(2, 6)
+  LspDiagNext
+  assert_equal([4, 5], [line('.'), col('.')])
+enddef
+
+# Line 2 has three diagnostics starting at the same place, an error over "H",
+# another over "H(), C" and a warning over "H(", and an error over "C" after
+# them.
+def StartWithOnePlace(): bool
+  def At(from: number, to: number, severity: number,
+      message: string): dict<any>
+    return {range: {start: {line: 1, character: from},
+      end: {line: 1, character: to}}, severity: severity, message: message}
+  enddef
+  var ok = t.StartServer({
+    capabilities: SYNC,
+    notify: [{method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: [
+        At(4, 6, 2, 'warning'), At(4, 10, 1, 'wide'), At(9, 10, 1, 'C'),
+        At(4, 5, 1, 'narrow')]}}],
+  }, ['void G() {', '    H(), C();', '}'])
+  return ok && t.WaitFor(() =>
+    !sign_getplaced('%', {group: 'lsp'})[0].signs->empty())
+enddef
+
+def Echoed(): string
+  return execute('call lsp#diag#EchoAtCursor()')->trim("\n", 1)
+enddef
+
+# Diagnostics starting at the same place are gone through one by one, the
+# most severe and then the narrowest first, with the cursor staying there and
+# the message line telling which one it is.
+def g:Test_diagnostics_at_the_same_place_are_gone_through_one_by_one()
+  assert_true(StartWithOnePlace(), 'the signs should be placed')
+
+  cursor(1, 1)
+  var seen: list<list<any>> = []
+  for _ in range(4)
+    LspDiagNext
+    seen->add([line('.'), col('.'), Echoed()])
+  endfor
+  assert_equal([[2, 5, '(1/3) Error: narrow'], [2, 5, '(2/3) Error: wide'],
+    [2, 5, '(3/3) Warning: warning'], [2, 10, 'Error: C']], seen)
+  LspDiagPrev
+  assert_equal([2, 5, '(3/3) Warning: warning'],
+    [line('.'), col('.'), Echoed()], 'coming back stops at the last one')
+  LspDiagPrev
+  assert_equal('(2/3) Error: wide', Echoed())
+  normal! ``
+  assert_equal([2, 10], [line('.'), col('.')],
+    'a move that stays is not in the jumplist')
+
+  cursor(1, 1)
+  :2LspDiagNext
+  assert_equal([2, 5, '(2/3) Error: wide'], [line('.'), col('.'), Echoed()])
+  LspDiagNext error
+  assert_equal([2, 10, 'Error: C'], [line('.'), col('.'), Echoed()])
+  LspDiagPrev error
+  assert_equal('(2/2) Error: wide', Echoed(), 'only the errors are counted')
+
+  # Leaving the place forgets where in it the cursor was; the cursor at the
+  # start of a diagnostic is at the first one there.
+  cursor(2, 6)
+  doautocmd <nomodeline> CursorMoved
+  cursor(2, 5)
+  doautocmd <nomodeline> CursorMoved
+  assert_equal('Error: narrow (+2)', Echoed())
+  LspDiagNext
+  assert_equal('(2/3) Error: wide', Echoed())
+
+  # So does a change in the buffer.
+  setline(3, '} ')
+  LspDiagNext
+  assert_equal('(2/3) Error: wide', Echoed())
 enddef
 
 def g:Test_LspDiagNext_stops_at_what_is_as_severe_as_asked()
@@ -442,7 +521,7 @@ def g:Test_LspDiagNext_stops_at_what_is_as_severe_as_asked()
   LspDiagNext info
   assert_equal([4, 5], [line('.'), col('.')], 'a hint is less severe')
   LspDiagPrev info
-  assert_equal([2, 1], [line('.'), col('.')])
+  assert_equal([2, 5], [line('.'), col('.')])
 
   # The start of the name is enough.
   LspDiagNext w
@@ -470,9 +549,10 @@ def g:Test_the_diagnostic_mappings_follow_the_marks()
   execute "normal \<Plug>(lsp-diag-next)"
   assert_equal([3, 1], [line('.'), col('.')])
   execute "normal 2\<Plug>(lsp-diag-next)"
-  assert_equal([7, 1], [line('.'), col('.')])
-  execute "normal \<Plug>(lsp-diag-prev)"
   assert_equal([5, 5], [line('.'), col('.')])
+  execute "normal \<Plug>(lsp-diag-prev)"
+  assert_equal([3, 5], [line('.'), col('.')])
+  assert_equal('Error: severity 1', Echoed(), 'the report is still found')
 
   cursor(1, 1)
   execute "normal v\<Plug>(lsp-diag-next)\<Esc>"
@@ -586,6 +666,26 @@ def g:Test_moving_to_a_diagnostic_selects_it_in_the_list()
   assert_equal([3, "\n3"], [getqflist({idx: 0}).idx,
     win_execute(qfwin, 'echo line(".")')], 'the window follows')
   cclose
+enddef
+
+# The list has the diagnostics starting at the same place in the order the
+# moves go through them, and :cnext goes on from the one moved to.
+def g:Test_moving_selects_each_diagnostic_at_the_same_place()
+  defer setqflist([], 'f')
+  assert_true(StartWithOnePlace(), 'the signs should be placed')
+  LspDiag
+  cclose
+  assert_equal(['narrow', 'wide', 'warning', 'C'],
+    getqflist()->mapnew((_, e) => e.text))
+  var Selected = () => getqflist({idx: 0}).idx
+
+  cursor(1, 1)
+  LspDiagNext
+  assert_equal(1, Selected())
+  LspDiagNext
+  assert_equal(2, Selected())
+  cnext
+  assert_equal([3, [2, 5]], [Selected(), [line('.'), col('.')]])
 enddef
 
 # The location list changes only for a move in the window it belongs to.

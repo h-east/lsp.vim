@@ -864,17 +864,17 @@ and so does <CR> when the quickfix window has it mapped already.
 
 						*:LspDiagPrev*
 :[count]LspDiagPrev [{severity}]
-		Move the cursor up to the previous line with a diagnostic, to
-		where the first one on that line starts.  When a [count] is
-		used, do it that many times, as far as there are lines.  With
-		{severity}, only diagnostics of that severity or a more severe
-		one are stopped at: "error", "warning", "info" or "hint", or
-		the start of one of them, such as "e".  The list of |:LspDiag|
-		is not needed.  See |lsp-diagnostic-move|.
+		Move the cursor back to where the previous diagnostic starts.
+		When a [count] is used, do it that many times, as far as there
+		are diagnostics.  With {severity}, only diagnostics of that
+		severity or a more severe one are stopped at: "error",
+		"warning", "info" or "hint", or the start of one of them, such
+		as "e".  The list of |:LspDiag| is not needed.  See
+		|lsp-diagnostic-move|.
 
 						*:LspDiagNext*
 :[count]LspDiagNext [{severity}]
-		The same as |:LspDiagPrev|, down.
+		The same as |:LspDiagPrev|, on to the next diagnostic.
 
 						*:LspWorkspaceDiag*
 :LspWorkspaceDiag
@@ -1165,7 +1165,8 @@ Of the diagnostics on the cursor line, the message shown is that of the one
 nearest to the cursor, one the cursor is in being the nearest of all.  Of
 those as near, the most severe one is shown, and of those as severe, the one
 covering the least text.  "(+1)" and the like after it tell how many others
-are as near; |:LspDiag| lists them all.
+are as near; |:LspDiag| lists them all.  After |:LspDiagNext| or
+|:LspDiagPrev| the one moved to is shown instead, see |lsp-diagnostic-move|.
 
 A server that waits to be asked is asked once the typing has stopped for a
 moment, and not before Insert mode is left: what is typed comes first.  It is
@@ -1176,9 +1177,10 @@ too.  What a server reports on its own is shown in Insert mode either way.
 
 |:LspDiag| collects them into the |quickfix| list, which is the way to walk
 through them with |:cnext| and |:cprevious|, or into the location list with
-"location_list" in |g:lsp_client_config|.  They are in the order of the
-lines, whatever order the server sent them in; so is the |quickfix| list of
-|:LspWorkspaceDiag| for each file.
+"location_list" in |g:lsp_client_config|.  They are in the order
+|:LspDiagNext| goes through them, whatever order the server sent them in.
+The |quickfix| list of |:LspWorkspaceDiag| is in the order of where they
+start for each file.
 
 Every report replaces the one before it, so the signs, the highlights and the
 list of |:LspDiag| follow the file as it is edited.  The list does so also
@@ -1194,11 +1196,20 @@ declared the first time.  Those follow their report in the list, indented and
 without a type of their own, and can be in another file.
 
 						*lsp-diagnostic-move*
-|:LspDiagPrev| and |:LspDiagNext| move from one line with a diagnostic to the
-next without a list, the way |[c| and |]c| do in diff mode.  A line is
-stopped at only once however many diagnostics it has, and the place left is
-put in the |jumplist|.  They go by the signs and the highlights, which move
-with the text when it is edited, so they need no new report to find the line.
+|:LspDiagPrev| and |:LspDiagNext| move from one diagnostic to the next without
+a list, to where each one starts, the second one on a line as well.  From
+inside a diagnostic, |:LspDiagPrev| goes to where that one starts.  The place
+left is put in the |jumplist|.  They go by the highlights, which move with the
+text when it is edited, so they need no new report to find the place; a line
+with a sign but no highlight is stopped at in its first column.
+
+Diagnostics starting at the same place are stopped at one by one, the most
+severe first and of those as severe the one covering the least text, the
+cursor staying where it is.  The message line shows the one moved to with
+where it is among them in front, such as "(2/3)".  Once the cursor has been
+elsewhere or the buffer has been changed, the cursor at such a place counts as
+being at the first of them.
+
 When |:LspDiag| has made a list for the buffer, the diagnostic moved to is
 selected in it, also when another list has been made since, so that |:cnext|
 goes on from there.  A location list is changed only by a move in the window
