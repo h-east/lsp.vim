@@ -3047,12 +3047,32 @@ def g:Test_the_signature_marks_the_parameter_in_the_encoding_taken()
   popup_clear()
 enddef
 
-# A message is cut to the screen cells it may take, which a wide character
-# takes two of.
+# A message is cut to what :echo can write without the hit-enter prompt, on
+# one line and on two, also with a wide character across the end of the first.
 def g:Test_a_message_is_cut_to_the_cells_it_may_take()
-  assert_equal('short', util.Truncate('short', 10))
-  assert_equal('あい>', util.Truncate('あいうえお', 5))
-  assert_equal(5, strdisplaywidth(util.Truncate('あいうえお', 5)))
+  var cmdheight = &cmdheight
+  defer execute($'set cmdheight={cmdheight}')
+  var Wide = (n: number) => repeat('あ', n)
+  const TAIL = ' (+1)'
+
+  set cmdheight=1
+  assert_equal('short' .. TAIL, util.ForEcho('short', TAIL))
+  var full = repeat('x', v:echospace)
+  assert_equal(full, util.ForEcho(full))
+  assert_equal(repeat('x', v:echospace - 1) .. '>', util.ForEcho(full .. 'x'))
+  assert_equal(repeat('x', v:echospace - 1 - strdisplaywidth(TAIL)) .. '>'
+    .. TAIL, util.ForEcho(full, TAIL), 'the tail is kept whole')
+  assert_equal(Wide((v:echospace - 1) / 2) .. '>',
+    util.ForEcho(Wide(v:echospace)))
+
+  set cmdheight=2
+  full = repeat('x', &columns + v:echospace)
+  assert_equal(full, util.ForEcho(full), 'the line above is taken in full')
+  assert_equal(full[: -2] .. '>', util.ForEcho(full .. 'x'))
+  # The wide character goes on the last line, leaving a cell on the first.
+  var across = repeat('x', &columns - 1) .. 'あ' .. repeat('y', v:echospace - 2)
+  assert_equal(across, util.ForEcho(across))
+  assert_equal(across[: -2] .. '>', util.ForEcho(across .. 'y'))
 enddef
 
 def g:Test_the_signature_stands_over_the_call_it_describes()

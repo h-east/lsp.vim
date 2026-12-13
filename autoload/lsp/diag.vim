@@ -444,7 +444,7 @@ export def EchoAtCursor()
   endif
   var text = printf('%s%s: %s', where, Kind(at.item).label,
     at.item->get('message', '')->substitute('\n', ' ', 'g'))
-  echo util.Truncate(text, v:echospace - strdisplaywidth(more)) .. more
+  echo util.ForEcho(text, more)
 enddef
 
 # What |:LspDiagPrev| and |:LspDiagNext| take, the most severe first: the

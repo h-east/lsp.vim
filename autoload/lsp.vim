@@ -750,7 +750,7 @@ def DrawProgress()
       ->mapnew((_, key) => ProgressParts(progress[key])
         ->filter((_, s) => !s->empty())->join(' '))
     echo lines->empty() ? ''
-      : util.Truncate('lsp: ' .. lines[-1], v:echospace)
+      : util.ForEcho('lsp: ' .. lines[-1])
     return
   endif
   if lines->empty()
@@ -4554,7 +4554,7 @@ export def WorkspaceDiagnostics()
     copen
   endif
   if !note->empty()
-    echo util.Truncate(note, v:echospace)
+    echo util.ForEcho(note)
   endif
 enddef
 

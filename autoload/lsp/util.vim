@@ -236,19 +236,45 @@ export def ErrorMsg(msg: string)
   echohl None
 enddef
 
-# "s" cut to fit in "width" screen cells, with a ">" where it was cut.
-export def Truncate(s: string, width: number): string
-  if strdisplaywidth(s) <= width
-    return s
-  endif
-  var out = ''
+# Whether "s" fits where |:echo| writes without the hit-enter prompt.  The
+# lines 'cmdheight' gives above the last one are taken in full, and a wide
+# character that does not fit at the end of one goes on the next.  The last
+# line is only as wide as |v:echospace|, which leaves room for 'showcmd' and
+# 'ruler'.
+def FitsEcho(s: string): bool
+  var last = max([&cmdheight, 1])
+  var [row, col] = [1, 0]
   for c in s->split('\zs')
-    if strdisplaywidth(out .. c) > width - 1
-      break
+    var w = strdisplaywidth(c)
+    if col + w > (row < last ? &columns : v:echospace)
+      if row == last
+        return false
+      endif
+      [row, col] = [row + 1, 0]
     endif
-    out ..= c
+    col += w
   endfor
-  return out .. '>'
+  return true
+enddef
+
+# "s" cut to fit where |:echo| writes without the hit-enter prompt, with a ">"
+# where it was cut, and "tail" after it whole.
+export def ForEcho(s: string, tail: string = ''): string
+  if FitsEcho(s .. tail)
+    return s .. tail
+  endif
+  var chars = s->split('\zs')
+  # The most characters of "s" that fit together with the ">" and "tail".
+  var [lo, hi] = [0, len(chars) - 1]
+  while lo < hi
+    var mid = (lo + hi + 1) / 2
+    if FitsEcho(chars->slice(0, mid)->join('') .. '>' .. tail)
+      lo = mid
+    else
+      hi = mid - 1
+    endif
+  endwhile
+  return chars->slice(0, lo)->join('') .. '>' .. tail
 enddef
 
 export def WarningMsg(msg: string)
