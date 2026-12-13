@@ -44,6 +44,8 @@
 <Plug>(lsp-selection-shrink)	lsp.txt	/*<Plug>(lsp-selection-shrink)*
 LspAttached	lsp.txt	/*LspAttached*
 LspDetached	lsp.txt	/*LspDetached*
+LspDiagChanged	lsp.txt	/*LspDiagChanged*
+b:lsp_diag_count	lsp.txt	/*b:lsp_diag_count*
 g:loaded_lsp_vim	lsp.txt	/*g:loaded_lsp_vim*
 g:lsp_client_config	lsp.txt	/*g:lsp_client_config*
 g:lsp_client_config.code_lens	lsp.txt	/*g:lsp_client_config.code_lens*

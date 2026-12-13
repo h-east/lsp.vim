@@ -4254,6 +4254,98 @@ def g:Test_the_events_reach_a_buffer_that_is_not_in_the_current_window()
     g:seen->sort())
 enddef
 
+# b:lsp_diag_count follows the reports, the status line is drawn again with
+# it, and LspDiagChanged tells of each change; the variable goes with the
+# server.
+def g:Test_the_diagnostic_count_follows_the_reports()
+  g:changed = 0
+  augroup lsp_test_events
+    autocmd!
+    autocmd User LspDiagChanged g:changed += 1
+  augroup END
+  defer execute('autocmd! lsp_test_events')
+  defer execute('unlet g:changed')
+  g:drawn = []
+  def g:DrawnErrors(): string
+    g:drawn->add(get(b:, 'lsp_diag_count', {})->get('error', -1))
+    return ''
+  enddef
+  set laststatus=2 statusline=%!g:DrawnErrors()
+  defer execute('set laststatus& statusline&')
+  defer execute('delfunction g:DrawnErrors')
+  defer execute('unlet g:drawn')
+  var warning = ErrorAt(1, 'unused')
+  warning.severity = 2
+  assert_true(t.StartServer({
+    capabilities: SYNC,
+    notify: [{method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC,
+        diagnostics: [ErrorAt(0, 'one'), ErrorAt(1, 'two'), warning]}}],
+    ask: {'textDocument/didChange': [{notify: true,
+      method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. t.SRC, diagnostics: []}}]},
+  }, ['int one;', 'int two;']))
+  assert_true(t.WaitFor(() => exists('b:lsp_diag_count')),
+    'the count should be set')
+  assert_equal([{error: 2, warning: 1, info: 0, hint: 0}, 1, 2],
+    [b:lsp_diag_count, g:changed, g:drawn[-1]])
+
+  setline(1, 'int three;')
+  listener_flush()
+  assert_true(t.WaitFor(() => g:changed == 2), 'the event should come')
+  assert_equal([{error: 0, warning: 0, info: 0, hint: 0}, 0],
+    [b:lsp_diag_count, g:drawn[-1]])
+
+  LspStop
+  assert_equal([0, 3], [exists('b:lsp_diag_count'), g:changed])
+enddef
+
+# A buffer no window shows gets the count of what the server reports on it,
+# and LspDiagChanged once a window shows it: when it is shown, or when it gets
+# its server after that.
+def g:Test_the_diagnostic_count_of_a_buffer_not_shown()
+  g:seen = []
+  augroup lsp_test_events
+    autocmd!
+    autocmd User LspAttached add(g:seen, ['attached', bufnr('%')])
+    autocmd User LspDiagChanged add(g:seen, ['changed', bufnr('%')])
+  augroup END
+  defer execute('autocmd! lsp_test_events')
+  defer execute('unlet g:seen')
+  const SHOWN = t.SRC->substitute('\.c$', '_shown.c', '')
+  const LATER = t.SRC->substitute('\.c$', '_later.c', '')
+  var bufnrs: list<number> = []
+  for file in [SHOWN, LATER]
+    writefile(['int x;'], file)
+    defer delete(file)
+    bufnrs->add(bufadd(file))
+    defer execute('bwipe! ' .. bufnrs[-1])
+  endfor
+  var [shown, later] = bufnrs
+
+  assert_true(t.StartServer({
+    capabilities: SYNC,
+    notify: [SHOWN, LATER]->mapnew((_, file) => ({
+      method: 'textDocument/publishDiagnostics',
+      params: {uri: 'file://' .. file, diagnostics: [ErrorAt(0, 'there')]}})),
+  }, ['int one;']))
+  assert_true(t.WaitFor(() =>
+    !getbufvar(later, 'lsp_diag_count', {})->empty()),
+    'the count should be set')
+  assert_equal([0, {error: 1, warning: 0, info: 0, hint: 0}],
+    [bufloaded(shown), getbufvar(shown, 'lsp_diag_count')])
+  assert_equal([['attached', bufnr('%')]], g:seen)
+
+  g:seen = []
+  execute 'buffer' shown
+  assert_equal([['attached', shown], ['changed', shown]], g:seen)
+
+  g:seen = []
+  execute 'noautocmd buffer' later
+  setfiletype c
+  assert_equal([['attached', later], ['changed', later]], g:seen)
+enddef
+
 def g:Test_the_character_references_in_a_hover()
   defer popup_clear()
   assert_true(t.StartServer({

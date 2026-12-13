@@ -487,22 +487,24 @@ one and scrolls the same way.
 
 Events ~
 						*lsp-events*
-Two |User| events are fired, one where a buffer gains a server and one where
-it loses one:
+These |User| events are fired:
 						*LspAttached*
 						*LspDetached*
+						*LspDiagChanged*
 	LspAttached	The server is ready and has been told about the
 			buffer.  What it offers is known by then.
 	LspDetached	The buffer is no longer served, whether it was
 			unloaded or |:LspStop| let go of it.
+	LspDiagChanged	What is reported on the buffer has changed, see
+			|b:lsp_diag_count|.
 
 Each is fired for the buffer it is about, which is the current one while the
 autocommand runs, so |:map-<buffer>| and |:setlocal| land where they are meant
 to.  A window in another tab page counts as well.  A buffer no window shows
-gets LspAttached when a window first shows it, and gets no LspDetached;
-neither does a buffer that loses its server before then.  A buffer that
-|:file| or |:saveas| gives another name gets LspDetached, then LspAttached
-under the new name.
+gets LspAttached and LspDiagChanged when a window first shows it, and gets no
+LspDetached; neither does a buffer that loses its server before then.  A
+buffer that |:file| or |:saveas| gives another name gets LspDetached, then
+LspAttached under the new name.
 
 This is where the settings a server makes worth having belong, rather than
 under a |FileType| autocommand: where a server is set up but not installed,
@@ -1232,6 +1234,19 @@ them; map them where they belong, and the commands for a severity: >vim9
 <
 A large count reaches the first or the last one: "999[e" goes to the first
 diagnostic in the buffer when the cursor is below it.
+
+						*b:lsp_diag_count*
+b:lsp_diag_count holds how many diagnostics of each severity are reported on
+the buffer, by all its servers together, such as
+{error: 2, warning: 0, info: 1, hint: 0}.  It is there only while a server has
+a report on the buffer, an empty one included, so a buffer without a server
+has none.  A buffer that is not loaded has it as well when the server reports
+on the workspace, see |lsp-workspace-diagnostics|.  When it changes, the
+status lines of the windows showing the buffer are drawn again and
+|LspDiagChanged| is fired, so reading it in 'statusline' is enough: >vim9
+
+	set statusline=%f%=%{get(b:,'lsp_diag_count',{})->get('error','')}
+<
 
 These highlight groups are used.  Each is linked to an existing group and can
 be given a look of its own with |:highlight|:

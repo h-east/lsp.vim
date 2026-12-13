@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.064'
+const VERSION = '0.2.065'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0
@@ -312,7 +312,7 @@ def DropExited(key: string)
   for bufnr in bufnrs->filter((_, nr) => bufexists(nr))
     Detach(bufnr)
   endfor
-  diag.Forget(key)
+  diag.Forget(key)->foreach((_, nr) => DiagChanged(nr))
   StopWorkspacePull(cl)
   clients->remove(key)
   adopted->filter((_, at) => at != key)
@@ -399,12 +399,14 @@ def SetBufferOptions(cl: dict<any>, bufnr: number)
   setbufvar(bufnr, '&omnifunc', 'lsp#OmniFunc')
 enddef
 
-# Buffers whose LspAttached waits for a window to show them in.
+# Buffers whose LspAttached or LspDiagChanged wait for a window to show them
+# in.
 var pending_attached: dict<bool> = {}
+var pending_changed: dict<bool> = {}
 
 # Fired for the buffer it is about, so a buffer-local setting lands on it.
-# For one no window shows, LspAttached waits until a window does, and
-# LspDetached is not fired.
+# For one no window shows, LspAttached and LspDiagChanged wait until a window
+# does, and LspDetached is not fired.
 def BufEvent(name: string, bufnr: number)
   if bufnr == bufnr('%')
     execute 'silent doautocmd <nomodeline> User' name
@@ -415,14 +417,32 @@ def BufEvent(name: string, bufnr: number)
     win_execute(winids[0], 'silent doautocmd <nomodeline> User ' .. name)
   elseif name == 'LspAttached'
     pending_attached[bufnr] = true
+  elseif name == 'LspDiagChanged'
+    pending_changed[bufnr] = true
   endif
 enddef
 
-def FirePendingAttached(bufnr: number)
+def FirePending(bufnr: number)
   if pending_attached->has_key(bufnr)
     pending_attached->remove(bufnr)
     BufEvent('LspAttached', bufnr)
   endif
+  if pending_changed->has_key(bufnr)
+    pending_changed->remove(bufnr)
+    BufEvent('LspDiagChanged', bufnr)
+  endif
+enddef
+
+# A status line may show b:lsp_diag_count, and Vim does not draw it again
+# when a variable changes.
+def DiagChanged(bufnr: number)
+  if !bufexists(bufnr)
+    return
+  endif
+  if win_findbuf(bufnr)->indexof((_, w) => win_id2win(w) > 0) >= 0
+    redrawstatus!
+  endif
+  BufEvent('LspDiagChanged', bufnr)
 enddef
 
 def DidOpen(cl: dict<any>, bufnr: number)
@@ -452,6 +472,10 @@ def DidOpen(cl: dict<any>, bufnr: number)
     PullDiagnostics()
   endif
   BufEvent('LspAttached', bufnr)
+  # A buffer shown before it got its server has no BufWinEnter to come.
+  if !win_findbuf(bufnr)->empty()
+    FirePending(bufnr)
+  endif
 enddef
 
 def SendChange(cl: dict<any>, bufnr: number, changes: list<dict<any>>)
@@ -839,6 +863,7 @@ def OnNotify(cl: dict<any>, method: string, params: any)
     var bufnr = bufnr(util.UriToPath(uri))
     if bufnr > 0 && Uses(cl, 'diagnostics')
       diag.Update(bufnr, ClientKey(cl.name, cl.root), items, cl.encoding)
+      DiagChanged(bufnr)
     endif
   elseif method == 'window/showMessage'
     ShowMessage(params->get('type', 0), params->get('message', ''))
@@ -866,7 +891,7 @@ def HookBuffer()
     autocmd BufUnload <buffer> Detach(expand('<abuf>')->str2nr())
     autocmd BufFilePre <buffer> BeforeRename(expand('<abuf>')->str2nr())
     autocmd BufFilePost <buffer> AfterRename(expand('<abuf>')->str2nr())
-    autocmd BufWinEnter <buffer> FirePendingAttached(expand('<abuf>')->str2nr())
+    autocmd BufWinEnter <buffer> FirePending(expand('<abuf>')->str2nr())
     autocmd BufWritePre <buffer> WillSave(expand('<abuf>')->str2nr())
     autocmd BufWritePost <buffer> DidSave(expand('<abuf>')->str2nr())
     autocmd CompleteChanged <buffer> OnCompleteChanged()
@@ -1017,7 +1042,9 @@ export def Detach(bufnr: number = bufnr('%'))
     listener_remove(listener)
   endif
   DidClose(bufnr)
-  diag.Clear(bufnr)
+  if diag.Clear(bufnr)
+    DiagChanged(bufnr)
+  endif
   ForgetDiagnosticId(bufnr)
   ClearSnippet(bufnr)
   hl.Clear(bufnr)
@@ -1073,7 +1100,7 @@ export def Stop(loud: bool = false)
     for doc in cl.documents->values()
       Detach(doc.bufnr)
     endfor
-    diag.Forget(key)
+    diag.Forget(key)->foreach((_, nr) => DiagChanged(nr))
     StopWorkspacePull(cl)
     lspclient.Stop(cl)
   endfor
@@ -4281,6 +4308,7 @@ def PullDiagnostics()
       WorkspaceChanged(cl)
       if bufexists(bufnr)
         diag.Update(bufnr, ClientKey(cl.name, cl.root), items, cl.encoding)
+        DiagChanged(bufnr)
       endif
     endif
   })
@@ -4338,6 +4366,7 @@ def TakeWorkspaceReport(cl: dict<any>, report: any)
   WorkspaceChanged(cl)
   if bufnr > 0 && Uses(cl, 'diagnostics')
     diag.Update(bufnr, ClientKey(cl.name, cl.root), items, cl.encoding)
+    DiagChanged(bufnr)
   endif
 enddef
 

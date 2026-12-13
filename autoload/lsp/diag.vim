@@ -229,6 +229,30 @@ export def Update(bufnr: number, server: string, items: list<dict<any>>,
     Draw(bufnr)
   endif
   RefreshList(bufnr)
+  SetCount(bufnr)
+enddef
+
+# How many reports there are of each severity, in b:lsp_diag_count, which is
+# there only while a server has a report on the buffer.
+def SetCount(bufnr: number)
+  if !bufexists(bufnr)
+    return
+  endif
+  if Reported(bufnr)->empty()
+    var vars = getbufvar(bufnr, '')
+    if vars->has_key('lsp_diag_count')
+      vars->remove('lsp_diag_count')
+    endif
+    return
+  endif
+  var count: dict<number> = {}
+  for level in LEVELS
+    count[level] = 0
+  endfor
+  for item in AllFor(bufnr)
+    count[Kind(item).label->tolower()] += 1
+  endfor
+  setbufvar(bufnr, 'lsp_diag_count', count)
 enddef
 
 # Completion takes the word it is replacing away, and the text properties on
@@ -266,8 +290,9 @@ enddef
 
 # What a server that is gone reported, on every buffer.  One started again in
 # its place is known by the same name, and would otherwise be taken to have
-# reported it.
-export def Forget(server: string)
+# reported it.  Returns the buffers it had reported on.
+export def Forget(server: string): list<number>
+  var changed: list<number> = []
   for [key, record] in buffers->items()
     if !record.reports->has_key(server)
       continue
@@ -279,24 +304,30 @@ export def Forget(server: string)
       Draw(bufnr)
     endif
     RefreshList(bufnr)
+    SetCount(bufnr)
     Drop(bufnr)
+    changed->add(bufnr)
   endfor
+  return changed
 enddef
 
 # An unloaded buffer is reported on again once it is loaded, so the list
-# |:LspDiag| made for it is kept.
-export def Clear(bufnr: number)
+# |:LspDiag| made for it is kept.  Returns whether anything was reported.
+export def Clear(bufnr: number): bool
   if !buffers->has_key(string(bufnr))
-    return
+    return false
   endif
   var record = buffers[string(bufnr)]
+  var had = !record.reports->empty()
   record.reports = {}
   record.encodings = {}
   if bufloaded(bufnr)
     Erase(bufnr)
   endif
   RefreshList(bufnr)
+  SetCount(bufnr)
   Drop(bufnr)
+  return had
 enddef
 
 # The record of a buffer goes when nothing is left in it, or when the buffer
