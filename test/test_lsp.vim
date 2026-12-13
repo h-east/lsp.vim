@@ -686,6 +686,44 @@ def g:Test_moving_selects_each_diagnostic_at_the_same_place()
   assert_equal(2, Selected())
   cnext
   assert_equal([3, [2, 5]], [Selected(), [line('.'), col('.')]])
+
+  # The moves go on from where :cnext and :cprevious went.
+  assert_equal('(3/3) Warning: warning', Echoed())
+  LspDiagNext
+  assert_equal([4, [2, 10]], [Selected(), [line('.'), col('.')]])
+  cprevious
+  assert_equal('(3/3) Warning: warning', Echoed())
+  LspDiagPrev
+  assert_equal([2, '(2/3) Error: wide'], [Selected(), Echoed()])
+enddef
+
+# While the window of the list shows the diagnostic at the cursor selected,
+# the message line is left to it.
+def g:Test_the_message_line_is_left_to_the_window_of_the_list()
+  defer setqflist([], 'f')
+  assert_true(StartWithOnePlace(), 'the signs should be placed')
+  LspDiag
+  wincmd p
+  defer execute('cclose')
+
+  cursor(1, 1)
+  LspDiagNext
+  assert_equal('', Echoed())
+  LspDiagNext
+  assert_equal('', Echoed())
+  cnext
+  assert_equal('', Echoed(), 'after :cnext too')
+
+  cursor(2, 10)
+  assert_equal('Error: C (+1)', Echoed(), 'not the one selected')
+  cclose
+  cursor(1, 1)
+  :2LspDiagNext
+  assert_equal('(2/3) Error: wide', Echoed(), 'without the window')
+  copen
+  wincmd p
+  setqflist([], ' ', {title: 'other'})
+  assert_equal('(2/3) Error: wide', Echoed(), 'with another list in it')
 enddef
 
 # The location list changes only for a move in the window it belongs to.

@@ -403,17 +403,27 @@ enddef
 # bufnr, tick, lnum, col, item, n, total}, "n" counting from zero among the
 # "total" that start where it does.  It is forgotten when the buffer is
 # changed and once the cursor is seen elsewhere, so that coming back to the
-# place does not bring it back.
+# place does not bring it back.  The one selected in the list of |:LspDiag|
+# at the cursor takes its place, so that a move goes on from where |:cnext|
+# went.
 var stepped: dict<any> = {}
 
 def Stepped(): dict<any>
   var bufnr = bufnr('%')
+  var [lnum, col] = [line('.'), col('.')]
   if !stepped->empty() && (stepped.winid != win_getid()
       || stepped.bufnr != bufnr
       || stepped.tick != getbufvar(bufnr, 'changedtick')
-      || [stepped.lnum, stepped.col] != [line('.'), col('.')]
+      || [stepped.lnum, stepped.col] != [lnum, col]
       || AllFor(bufnr)->indexof((_, i) => i is stepped.item) < 0)
     stepped = {}
+  endif
+  var selected = ListSelected(bufnr)
+  if !selected->empty() && stepped->get('item', {}) isnot selected
+    var stops = Stops(bufnr, len(LEVELS))
+    var to = stops->indexof((_, s) => s.lnum == lnum && s.col == col
+      && s.item is selected)
+    stepped = to < 0 ? {} : StepTo(stops[to])
   endif
   return stepped
 enddef
@@ -441,6 +451,11 @@ export def EchoAtCursor()
       return
     endif
     more = at.more > 0 ? printf(' (+%d)', at.more) : ''
+  endif
+  # What was shown for another diagnostic goes, not to be taken for this one.
+  if ListShowsCursor(bufnr('%'))
+    echo ''
+    return
   endif
   var text = printf('%s%s: %s', where, Kind(at.item).label,
     at.item->get('message', '')->substitute('\n', ' ', 'g'))
@@ -545,6 +560,48 @@ export def Move(forward: bool, count: number, severity: number): bool
   Select(bufnr, to.item)
   EchoAtCursor()
   return true
+enddef
+
+def ListGetter(where: dict<any>): func(dict<any>): dict<any>
+  return where.loclist
+    ? (what: dict<any>): dict<any> => getloclist(where.winid, what)
+    : (what: dict<any>): dict<any> => getqflist(what)
+enddef
+
+# The diagnostic selected in the list |:LspDiag| made for buffer "bufnr" when
+# its entry is at the cursor, as it is after |:LspDiagNext| or |:cnext|; empty
+# otherwise.  A location list counts only in the window it belongs to.
+def ListSelected(bufnr: number): dict<any>
+  var record = buffers->get(string(bufnr), {})
+  var where = record->get('list', {})
+  if !util.ListAlive(where) || (where.loclist && where.winid != win_getid())
+    return {}
+  endif
+  var Get = ListGetter(where)
+  var idx = Get({id: where.id, idx: 0}).idx
+  var e = Get({id: where.id, idx: idx, items: 0}).items->get(0, {})
+  if e->empty() || e.bufnr != bufnr || e.type->empty()
+      || [e.lnum, e.col] != [line('.'), col('.')]
+    return {}
+  endif
+  # The related information has no type.
+  var nth = Get({id: where.id, items: 0}).items->slice(0, idx - 1)
+    ->filter((_, i) => !i.type->empty())->len()
+  return record.listed->get(nth, {})
+enddef
+
+# Whether a window shows the list |:LspDiag| made for buffer "bufnr" with the
+# entry at the cursor selected.  The message line then leaves the diagnostic
+# to the window, as Vim does for |:cnext|.
+def ListShowsCursor(bufnr: number): bool
+  if ListSelected(bufnr)->empty()
+    return false
+  endif
+  var where = buffers[string(bufnr)].list
+  var Get = ListGetter(where)
+  # A window shows the list that is the current one of its stack.
+  return Get({id: 0}).id == where.id
+    && win_id2win(Get({winid: 0}).winid) > 0
 enddef
 
 # The list |:LspDiag| made for the buffer gets diagnostic "item" selected, so
