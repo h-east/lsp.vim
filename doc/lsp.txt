@@ -622,7 +622,8 @@ The server ~
 		"exited" by |:LspStatus|, is started again by this command or
 		when a buffer it had is opened again.  The other buffers it
 		had are left without any server until the same is done for
-		them.
+		them.  Its diagnostics and what it had shown in the text, such
+		as inlay hints, are removed when it exits.
 
 		A buffer holding something other than a local file is passed
 		over: one with a 'buftype', and one named like a URL
@@ -887,13 +888,13 @@ and so does <CR> when the quickfix window has it mapped already.
 		While the server is still reading the workspace a message
 		tells so, with how far it has got when the server reports
 		that, and the list is opened even when empty.  When the
-		server is through, the list is filled in with all that came,
-		and from then on it follows what the server reports, also
-		when it is not the current list; the entry that was selected
-		stays selected.  When the server is through with nothing
-		reported, a message tells so.  Run again for the same
-		servers, it goes back to the list it made.  When a server
-		stops, what it reported goes from the list.  See
+		server is through, the message goes and the list is filled in
+		with all that came, and from then on it follows what the
+		server reports, also when it is not the current list; the
+		entry that was selected stays selected.  When the server is
+		through with nothing reported, a message tells so.  Run again
+		for the same servers, it goes back to the list it made.  When
+		a server stops, what it reported goes from the list.  See
 		|lsp-workspace-diagnostics|.
 
 Changing the text ~
@@ -1160,8 +1161,8 @@ when it is asked; both end up in the same place, so which of the two a server
 does makes no difference here.  What arrives is shown in three ways: a sign in
 the 'signcolumn' on every line that has something, a highlight over the text a
 report covers, and the message itself on the message line while the cursor is
-on that line.  A line without a diagnostic leaves the message line alone
-rather than clearing it, so this does not wipe out other messages.
+on that line.  It goes when the cursor moves to a line without a diagnostic,
+or when the diagnostic itself goes; a message of anything else is left alone.
 
 Of the diagnostics on the cursor line, the message shown is that of the one
 nearest to the cursor, one the cursor is in being the nearest of all.  Of

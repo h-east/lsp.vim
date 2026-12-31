@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.068'
+const VERSION = '0.2.069'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0
@@ -441,6 +441,9 @@ def DiagChanged(bufnr: number)
   endif
   if win_findbuf(bufnr)->indexof((_, w) => win_id2win(w) > 0) >= 0
     redrawstatus!
+  endif
+  if bufnr == bufnr('%') && util.NoteShown('diagnostic')
+    diag.EchoAtCursor()
   endif
   BufEvent('LspDiagChanged', bufnr)
 enddef
@@ -4320,6 +4323,13 @@ enddef
 # given up on does not land in the next one.
 var workspace_asked = 0
 
+# Take away the message about reading the workspace once no server is at it.
+def ClearReading()
+  if clients->values()->indexof((_, cl) => cl.workspace_reading >= 0) < 0
+    util.ClearNote('workspace')
+  endif
+enddef
+
 def ForgetWorkspacePull(cl: dict<any>)
   if !cl.workspace_token->empty()
     ForgetPartial(cl.workspace_token)
@@ -4328,6 +4338,7 @@ def ForgetWorkspacePull(cl: dict<any>)
   cl.workspace_token = ''
   cl.workspace_work = ''
   cl.workspace_reading = -1
+  ClearReading()
 enddef
 
 def StopWorkspacePull(cl: dict<any>)
@@ -4525,6 +4536,7 @@ def WorkspaceChanged(cl: dict<any>)
 enddef
 
 def WorkspaceRead(cl: dict<any>)
+  ClearReading()
   if cl.workspace_list == 0
     return
   endif
@@ -4585,7 +4597,7 @@ export def WorkspaceDiagnostics()
     copen
   endif
   if !note->empty()
-    echo util.ForEcho(note)
+    util.EchoNote('workspace', util.ForEcho(note))
   endif
 enddef
 
@@ -4760,9 +4772,32 @@ def OnRequest(cl: dict<any>, method: string, params: any,
   return true
 enddef
 
+# What a server that exited without having been stopped has shown is taken
+# away.  The server itself is kept, for |:LspLog| to tell what happened.
+def OnExit(cl: dict<any>)
+  ForgetProgress(cl)
+  var key = ClientKey(cl.name, cl.root)
+  if cl.stopping || clients->get(key, {}) isnot cl
+    return
+  endif
+  cl.diagnostics = {}
+  ForgetWorkspacePull(cl)
+  diag.Forget(key)->foreach((_, nr) => DiagChanged(nr))
+  if cl.workspace_list != 0
+    RefreshWorkspaceList(cl.workspace_list)
+  endif
+  for doc in cl.documents->values()
+    hl.Clear(doc.bufnr)
+    inlay.Clear(doc.bufnr)
+    lens.Clear(doc.bufnr)
+    link.Clear(doc.bufnr)
+    semtok.Clear(doc.bufnr)
+  endfor
+enddef
+
 lspclient.SetNotifyHandler(OnNotify)
 lspclient.SetRequestHandler(OnRequest)
-lspclient.SetExitHandler(ForgetProgress)
+lspclient.SetExitHandler(OnExit)
 
 # test/run sets this to have every :def compiled as the script is read.
 if $LSP_COMPILE_CHECK != ''

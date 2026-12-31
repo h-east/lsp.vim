@@ -469,8 +469,8 @@ enddef
 # Show the diagnostic nearest to the cursor, and after it how many others are
 # as near, which a long message does not push out.  Where a move stopped, it
 # is the one moved to instead, with where it is among those starting there in
-# front, which stays in place while they are gone through.  A line without one
-# is left alone rather than cleared, so this does not wipe other messages.
+# front, which stays in place while they are gone through.  On a line without
+# one only what was shown for another goes, not a message of something else.
 export def EchoAtCursor()
   var at = Stepped()
   var [where, more] = ['', '']
@@ -479,6 +479,7 @@ export def EchoAtCursor()
   else
     at = AtCursor(bufnr('%'), line('.'), col('.'))
     if at->empty()
+      util.ClearNote('diagnostic')
       return
     endif
     more = at.more > 0 ? printf(' (+%d)', at.more) : ''
@@ -490,7 +491,7 @@ export def EchoAtCursor()
   endif
   var text = printf('%s%s: %s', where, Kind(at.item).label,
     at.item->get('message', '')->substitute('\n', ' ', 'g'))
-  echo util.ForEcho(text, more)
+  util.EchoNote('diagnostic', util.ForEcho(text, more))
 enddef
 
 # What |:LspDiagPrev| and |:LspDiagNext| take, the most severe first: the

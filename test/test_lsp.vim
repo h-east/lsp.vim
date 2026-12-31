@@ -461,6 +461,95 @@ def Echoed(): string
   return execute('call lsp#diag#EchoAtCursor()')->trim("\n", 1)
 enddef
 
+def MessageLine(): string
+  redraw
+  return range(1, &columns)
+    ->mapnew((_, col) => screenstring(&lines - &cmdheight + 1, col))
+    ->join('')->substitute('\s\s.*', '', '')
+enddef
+
+def Moved(lnum: number)
+  redraw
+  cursor(lnum, 1)
+  doautocmd <nomodeline> CursorMoved
+enddef
+
+def Errors(): number
+  return b:->get('lsp_diag_count', {})->get('error', 0)
+enddef
+
+const FAULT = {range: {start: {line: 0, character: 4},
+  end: {line: 0, character: 7}}, severity: 1, message: 'a fault'}
+
+def Published(items: list<dict<any>>): dict<any>
+  return {notify: true, method: 'textDocument/publishDiagnostics',
+    params: {uri: 'file://' .. t.SRC, diagnostics: items}}
+enddef
+
+def g:Test_the_message_goes_with_the_diagnostic()
+  set cmdheight=1
+  assert_true(t.StartServer({
+    capabilities: SYNC,
+    notify: [Published([FAULT])],
+    ask: {'textDocument/didChange': [Published([])]},
+  }, ['int one;', 'int two;']))
+  assert_true(t.WaitFor(() => Errors() == 1), 'the fault should be reported')
+
+  Moved(1)
+  assert_equal('Error: a fault', MessageLine())
+  Moved(2)
+  assert_equal('', MessageLine(), 'on a line without one')
+  echo 'something else'
+  Moved(2)
+  assert_equal('something else', MessageLine())
+  Moved(1)
+  redraw
+  echo 'something else'
+  setline(2, 'int three;')
+  listener_flush()
+  assert_true(t.WaitFor(() => Errors() == 0))
+  assert_equal('something else', MessageLine(), 'not taken for its own')
+enddef
+
+def g:Test_the_message_goes_when_the_diagnostic_is_fixed()
+  set cmdheight=1
+  assert_true(t.StartServer({
+    capabilities: SYNC,
+    notify: [Published([FAULT])],
+    ask: {'textDocument/didChange': [Published([])]},
+  }, ['int one;']))
+  assert_true(t.WaitFor(() => Errors() == 1), 'the fault should be reported')
+  Moved(1)
+  assert_equal('Error: a fault', MessageLine())
+  setline(1, 'int fixed;')
+  listener_flush()
+  assert_true(t.WaitFor(() => Errors() == 0))
+  assert_equal('', MessageLine())
+enddef
+
+def g:Test_what_a_server_that_exited_has_shown_goes()
+  g:lsp_client_config.inlay_hint = true
+  defer execute('unlet g:lsp_client_config.inlay_hint')
+  assert_true(t.StartServer({
+    capabilities: Offering({hoverProvider: true, inlayHintProvider: true}),
+    replies: {'textDocument/inlayHint': [
+      {position: {line: 0, character: 7}, label: ': int', kind: 1}]},
+    notify: [Published([FAULT])],
+    die: ['textDocument/hover'],
+  }, ['int one;']))
+  var Signs = () => sign_getplaced('%', {group: 'lsp'})[0].signs
+  var Hints = () => prop_list(1)->filter((_, p) => p.type =~ '^LspInlay')
+  doautocmd WinScrolled
+  assert_true(t.WaitFor(() => !Signs()->empty() && !Hints()->empty()),
+    'the sign and the hint should be shown')
+  silent! LspHover
+  assert_true(t.WaitFor(() => Signs()->empty()), 'the sign should go')
+  assert_equal([], Hints())
+  assert_equal(0, Errors())
+  assert_match('exited  1 buffer  0 diagnostics', execute('LspStatus'))
+  assert_notmatch('no server', execute('LspLog'))
+enddef
+
 # Diagnostics starting at the same place are gone through one by one, the
 # most severe and then the narrowest first, with the cursor staying there and
 # the message line telling which one it is.
@@ -5088,13 +5177,23 @@ def g:Test_the_workspace_list_is_filled_in_at_the_end()
   LspWorkspaceDiag
   assert_equal('LSP workspace diagnostics', getqflist({title: 0}).title)
   assert_equal([], getqflist())
-  cclose
+  assert_true(t.WaitFor(() => !ProgressShown()->empty()),
+    'the server should have begun')
+  # Drawing the window that was opened takes the message with it.
+  set cmdheight=1
+  wincmd p
+  redraw
+  LspWorkspaceDiag
+  assert_match('^lsp: reading the workspace', MessageLine())
+  wincmd p
 
   setline(1, 'int three;')
   listener_flush()
   assert_true(t.WaitFor(() => getqflist()
       ->filter((_, e) => e.text =~ 'a fault there')->len() == 1),
     'the list should be filled in')
+  assert_equal('', MessageLine())
+  cclose
 
   # Another list is left alone when the end comes again.
   setqflist([], ' ', {title: 'other', items: []})

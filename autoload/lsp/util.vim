@@ -277,6 +277,32 @@ export def ForEcho(s: string, tail: string = ''): string
   return chars->slice(0, lo)->join('') .. '>' .. tail
 enddef
 
+# The last message that can be cleared again, and what it is about.
+var note = {about: '', text: ''}
+
+export def EchoNote(about: string, text: string)
+  echo text
+  note = {about: about, text: text}
+enddef
+
+# Whether the message line still shows the note about "about".  It is read
+# from the screen: nothing tells when another message takes its place.
+export def NoteShown(about: string): bool
+  if note.about != about || note.text->empty() || mode() =~ '^[cr]'
+    return false
+  endif
+  var row = &lines - &cmdheight + 1
+  var seen = range(1, &columns)->mapnew((_, col) => screenstring(row, col))
+    ->join('')
+  return stridx(seen, note.text->strcharpart(0, &columns / 2)) == 0
+enddef
+
+export def ClearNote(about: string)
+  if NoteShown(about)
+    echo ''
+  endif
+enddef
+
 export def WarningMsg(msg: string)
   echohl WarningMsg
   echomsg 'lsp: ' .. msg
