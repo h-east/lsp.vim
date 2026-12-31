@@ -674,8 +674,7 @@ enddef
 
 # A report may point at other places that explain it, such as where a name was
 # declared before.  Those follow it in the list, indented.
-def RelatedEntries(bufnr: number, item: dict<any>,
-    encoding: string): list<dict<any>>
+def RelatedEntries(item: dict<any>, encoding: string): list<dict<any>>
   var out: list<dict<any>> = []
   for related in item->get('relatedInformation', [])
     if type(related) != v:t_dict
@@ -744,7 +743,7 @@ def EntriesOf(path: string, bufnr: number, item: dict<any>,
       .. item->get('message', '')->substitute('\n', ' ', 'g'),
   }]
   if bufnr > 0
-    entries += RelatedEntries(bufnr, item, encoding)
+    entries += RelatedEntries(item, encoding)
   endif
   return entries
 enddef

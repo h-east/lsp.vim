@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.066'
+const VERSION = '0.2.067'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0
@@ -733,7 +733,7 @@ def ProgressKey(id: number, key: string): bool
 enddef
 
 # The popup is gone, and what was done with it.
-def ProgressClosed(id: number, result: any)
+def ProgressClosed(id: number, _result: any)
   if id == progress_popup
     progress_popup = 0
   endif
@@ -2160,7 +2160,7 @@ enddef
 
 # For 'tagfunc', which wants the list on the spot, hence RequestSync().  Only
 # a jump from the cursor is answered; see |lsp-tagfunc|.
-export def TagFunc(pattern: string, flags: string, info: dict<any>): any
+export def TagFunc(pattern: string, flags: string, _info: dict<any>): any
   # Completion comes with "c" as well, and "i" on top of it.
   if flags !~ 'c' || flags =~ 'i'
     return NoTags()

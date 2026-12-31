@@ -252,7 +252,7 @@ def OnExit(client: dict<any>, job: job, status: number)
   endif
 enddef
 
-def OnStderr(client: dict<any>, ch: channel, msg: string)
+def OnStderr(client: dict<any>, msg: string)
   # Kept out of the way; :LspLog is where it can be looked at.
   add(client.stderr, msg)
   if len(client.stderr) > 200
@@ -290,7 +290,7 @@ enddef
 
 # A message that is not a reply to one of our requests: a notification, or a
 # request that wants an answer.
-def OnMessage(client: dict<any>, ch: channel, msg: dict<any>)
+def OnMessage(client: dict<any>, msg: dict<any>)
   var method = msg->get('method', '')
   if method->empty()
     return
@@ -524,8 +524,8 @@ export def Start(config: dict<any>, root: string,
     err_mode: 'nl',
     cwd: root,
     noblock: true,
-    out_cb: (ch, msg) => OnMessage(client, ch, msg),
-    err_cb: (ch, msg) => OnStderr(client, ch, msg),
+    out_cb: (_, msg) => OnMessage(client, msg),
+    err_cb: (_, msg) => OnStderr(client, msg),
     exit_cb: (j, status) => OnExit(client, j, status),
   })
   if job_status(job) != 'run'
