@@ -1311,6 +1311,37 @@ def g:Test_the_server_asks_for_a_file_to_be_looked_at()
   assert_equal([2, 5], [line('.'), col('.')], 'at the place it named')
 enddef
 
+def g:Test_the_server_is_told_when_a_file_is_not_shown()
+  const OTHER = t.SRC->substitute('\.c$', '_more.c', '')
+  writefile(['int here;', 'int there;'], OTHER)
+  defer delete(OTHER)
+  const PLACE = {start: {line: 1, character: 4},
+    end: {line: 1, character: 9}}
+  assert_true(t.StartServer({
+    capabilities: Offering({definitionProvider: true}),
+    replies: {'textDocument/definition': v:null},
+    ask: {'textDocument/definition': [
+      {id: 'other', method: 'window/showDocument',
+        params: {uri: 'file://' .. OTHER, selection: PLACE}},
+      {id: 'same', method: 'window/showDocument',
+        params: {uri: 'file://' .. t.SRC, selection: PLACE}},
+    ]},
+  }, ['int one;', 'int two;']))
+  defer execute('set hidden& | setlocal nomodified')
+  set nohidden
+
+  setline(1, 'int won;')
+  cursor(1, 1)
+  LspDefinition
+  assert_true(t.WaitFor(() => !Answered('same')->empty()),
+    'the server should be told how it went')
+  assert_equal(false, Answered('other')[0].result.success)
+  # The file with the changes is on the screen already.
+  assert_true(Answered('same')[0].result.success)
+  assert_equal(fnamemodify(t.SRC, ':t'), expand('%:t'))
+  assert_equal([2, 5], [line('.'), col('.')])
+enddef
+
 def g:Test_the_tag_function_jumps_where_the_server_points()
   const OTHER = t.SRC->substitute('\.c$', '_def.c', '')
   writefile(['int here;', 'int there;', 'int demo;'], OTHER)
@@ -2644,6 +2675,51 @@ def g:Test_a_file_is_opened_by_the_short_name()
   assert_equal(fnamemodify(OTHER, ':.'), bufname('%'))
 enddef
 
+def g:Test_a_jump_that_is_refused_stays_where_it_is()
+  const OTHER = t.SRC->substitute('\.c$', '_more.c', '')
+  writefile(['int one;', 'int two;'], OTHER)
+  defer delete(OTHER)
+  assert_true(t.StartServer({
+    capabilities: Offering({definitionProvider: true}),
+    replies: {'textDocument/definition': {uri: 'file://' .. OTHER,
+      range: {start: {line: 1, character: 4},
+        end: {line: 1, character: 7}}}},
+  }, ['int here;', 'int there;']))
+  defer execute('set hidden& | setlocal nomodified winfixbuf&')
+  set nohidden
+
+  setline(1, 'int hero;')
+  cursor(1, 5)
+  messages clear
+  LspDefinition
+  assert_true(t.WaitFor(() => LastMessage() =~ '^lsp: E37:'),
+    'the changes should be reported: ' .. execute('messages'))
+  assert_equal(fnamemodify(t.SRC, ':t'), expand('%:t'))
+  assert_equal([1, 5], [line('.'), col('.')])
+
+  # A split keeps the changed buffer in its own window.
+  only
+  vertical LspDefinition
+  assert_true(t.WaitFor(() => winnr('$') == 2), 'a window should open')
+  assert_match('_more\.c$', bufname('%'))
+  close
+
+  setlocal nomodified winfixbuf
+  messages clear
+  LspDefinition
+  assert_true(t.WaitFor(() => LastMessage() =~ '^lsp: E1513:'),
+    'the window should be reported: ' .. execute('messages'))
+  assert_equal(fnamemodify(t.SRC, ':t'), expand('%:t'))
+
+  # With 'hidden' the changes are no reason to refuse.
+  setlocal nowinfixbuf modified
+  set hidden
+  LspDefinition
+  assert_true(t.WaitFor(() => bufname('%') =~ '_more\.c$'),
+    'the other file should open')
+  execute 'buffer' bufnr(t.SRC)
+enddef
+
 def g:Test_a_jump_can_open_a_window_of_its_own()
   assert_true(t.StartServer({
     capabilities: Offering({definitionProvider: true}),
@@ -2937,7 +3013,15 @@ def g:Test_a_document_link_leads_where_the_server_says()
   assert_equal('the header',
     getbufline(winbufnr(popup_list()[0]), 1)->get(0, ''))
 
-  # And where it leads.
+  # And where it leads, unless Vim refuses to leave the buffer.
+  defer execute('set hidden&')
+  set nohidden
+  setlocal modified
+  messages clear
+  LspDocumentLinkOpen
+  assert_match('^lsp: E37:', LastMessage())
+  assert_equal(fnamemodify(t.SRC, ':t'), expand('%:t'))
+  setlocal nomodified
   LspDocumentLinkOpen
   assert_equal(fnamemodify(HEADER, ':t'), expand('%:t'))
   execute 'edit ' .. fnameescape(t.SRC)

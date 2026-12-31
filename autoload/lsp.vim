@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.069'
+const VERSION = '0.2.070'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0
@@ -2106,6 +2106,38 @@ def TaggedListEnter()
     items: [item]}, 't')
 enddef
 
+# Whether ":edit" of another file is refused in the current window.
+def EditRefused(): bool
+  if &winfixbuf
+    return true
+  endif
+  var info = getbufinfo('%')[0]
+  return info.changed != 0 && len(info.windows) == 1
+    && !(&bufhidden == 'hide' || &bufhidden->empty() && &hidden)
+    && !&autowriteall && !&confirm
+enddef
+
+# Edit "path" in the current window.  Reports the error and returns false when
+# that is refused.
+def EditFile(path: string, mods: string = ''): bool
+  if util.SamePath(path, bufname('%'))
+    return true
+  endif
+  var cmd = mods .. ' edit ' .. fnameescape(util.OpenName(path))
+  if !EditRefused()
+    # Inside :try the message about a swap file would abort the command.
+    execute cmd
+    return true
+  endif
+  try
+    execute cmd
+  catch
+    util.ErrorMsg(v:exception->substitute('^Vim(\a\+):', '', ''))
+    return false
+  endtry
+  return true
+enddef
+
 # Four requests have this shape: what comes back is a place to go to.
 def JumpTo(method: string, provider: string, what: string, mods: string)
   var cl = ReadyClient(provider, what)
@@ -2122,11 +2154,11 @@ def JumpTo(method: string, provider: string, what: string, mods: string)
     PushTag(from)
     # CTRL-O leads back too, where the jump stays in the file.
     normal! m'
-    var path = util.UriToPath(loc.uri)->util.OpenName()
+    var path = util.UriToPath(loc.uri)
     if mods =~ SPLIT_MODS
-      execute mods 'split' fnameescape(path)
-    elseif !util.SamePath(path, bufname('%'))
-      execute mods 'edit' fnameescape(path)
+      execute mods 'split' fnameescape(util.OpenName(path))
+    elseif !EditFile(path, mods)
+      return
     endif
     var [lnum, col] = util.PosFromLsp(bufnr('%'),
       loc->get('range', {})->get('start', {}), cl.encoding)
@@ -3043,7 +3075,7 @@ export def OpenDocumentLink()
       return
     endif
     if target =~? '^file://'
-      execute 'edit ' .. fnameescape(util.UriToPath(target)->util.OpenName())
+      EditFile(util.UriToPath(target))
     else
       execute 'URLOpen ' .. target
     endif
@@ -4683,7 +4715,9 @@ def ShowDocument(params: any, encoding: string): bool
     # Not a file, so there is no window to put it in.
     return OpenExternal(uri)
   endif
-  execute 'edit ' .. fnameescape(util.OpenName(path))
+  if !EditFile(path)
+    return false
+  endif
   var where = params->get('selection', {})
   if type(where) == v:t_dict && type(where->get('start', 0)) == v:t_dict
     cursor(util.PosFromLsp(bufnr('%'), where.start, encoding))

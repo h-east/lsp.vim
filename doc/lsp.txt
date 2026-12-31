@@ -781,6 +781,9 @@ Jumping ~
 		modifier that names a window splits one for the definition
 		instead, as in ":vertical LspDefinition" or ":tab
 		LspDefinition".  See |:command-modifiers|.
+		When the file cannot be opened because the buffer has changes
+		and 'hidden' is off, or because 'winfixbuf' is on, the error
+		is shown and the cursor stays where it is.
 
 						*:LspDeclaration*
 :LspDeclaration	Jump to the declaration of the symbol under the cursor, which
