@@ -941,12 +941,12 @@ Changing the text ~
 		text to start from, which is worth more than the word under
 		the cursor where 'iskeyword' and the language disagree.
 
-		A file that was not open is loaded so it can be changed.
-		Nothing is written: |:wall| is what makes it stick, and an
-		|undo| in each buffer is what takes it back.  A server asking
-		for files to be created, renamed or deleted is turned down,
-		since that is not supported.  The same goes for changes a
-		server sends on its own.
+		A file that was not open is loaded so it can be changed, and
+		is listed by |:ls|.  Nothing is written: |:wall| is what makes
+		it stick, and an |undo| in each buffer is what takes it back.
+		A server asking for files to be created, renamed or deleted is
+		turned down, since that is not supported.  The same goes for
+		changes a server sends on its own.
 
 						*:LspFormat*
 :LspFormat

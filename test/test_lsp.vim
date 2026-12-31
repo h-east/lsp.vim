@@ -1801,6 +1801,43 @@ def g:Test_rename_changes_what_the_server_says()
   assert_equal('int two;', getline(2))
 enddef
 
+def g:Test_a_file_loaded_for_a_rename_is_listed()
+  const UNOPENED = t.SRC->substitute('\.c$', '_unopened.c', '')
+  const DELETED = t.SRC->substitute('\.c$', '_deleted.c', '')
+  const UNLISTED = t.SRC->substitute('\.c$', '_unlisted.c', '')
+  const FILES = [UNOPENED, DELETED, UNLISTED]
+  var edit = {
+    newText: 'ONE',
+    range: {start: {line: 0, character: 4}, end: {line: 0, character: 7}},
+  }
+  var changes: dict<any> = {['file://' .. t.SRC]: [edit]}
+  for file in FILES
+    writefile(['int one;'], file, 'D')
+    changes['file://' .. file] = [edit]
+  endfor
+  assert_true(t.StartServer({
+    capabilities: Offering({renameProvider: true}),
+    replies: {'textDocument/rename': {changes: changes}},
+  }, ['int one;']))
+
+  defer execute('set ' .. (&hidden ? '' : 'no') .. 'hidden')
+  set hidden
+  execute 'edit' fnameescape(DELETED)
+  execute 'edit' fnameescape(UNLISTED)
+  setlocal nobuflisted
+  execute 'edit' fnameescape(t.SRC)
+  execute 'bdelete' bufnr(DELETED)
+
+  cursor(1, 5)
+  LspRename ONE
+  assert_true(t.WaitFor(() => FILES->copy()
+    ->filter((_, f) => getbufline(f, 1) != ['int ONE;'])->empty()),
+    'every file should be changed')
+  assert_true(buflisted(UNOPENED))
+  assert_true(buflisted(DELETED))
+  assert_false(buflisted(UNLISTED), 'a loaded buffer is left as it was')
+enddef
+
 def g:Test_a_rename_is_turned_down_before_it_is_sent()
   assert_true(t.StartServer({
     capabilities: Offering({renameProvider: {prepareProvider: true}}),

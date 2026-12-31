@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.070'
+const VERSION = '0.2.071'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0
@@ -2415,6 +2415,8 @@ enddef
 def LoadedBufnr(path: string): number
   var bufnr = bufadd(util.OpenName(path))
   if !bufloaded(bufnr)
+    # Before loading, so that an autocommand can still take it off the list.
+    setbufvar(bufnr, '&buflisted', true)
     bufload(bufnr)
   endif
   return bufnr
