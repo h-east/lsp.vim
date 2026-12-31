@@ -226,6 +226,61 @@ def g:Test_a_list_names_the_file_as_ls_does()
   endtry
 enddef
 
+def g:Test_a_file_opened_from_a_list_has_the_short_name()
+  const REFERRING = t.SRC->substitute('\.c$', '_referring.c', '')
+  const RELATED = t.SRC->substitute('\.c$', '_related.c', '')
+  const REPORTED = t.SRC->substitute('\.c$', '_reported.c', '')
+  for file in [REFERRING, RELATED, REPORTED]
+    writefile(['int one;'], file, 'D')
+  endfor
+  def At(file: string): dict<any>
+    return {uri: 'file://' .. file, range: {start: {line: 0, character: 4},
+      end: {line: 0, character: 7}}}
+  enddef
+  var report = ErrorAt(0, 'here')
+  report.relatedInformation = [{location: At(RELATED), message: 'there'}]
+  assert_true(t.StartServer({
+    capabilities: Offering({referencesProvider: true, diagnosticProvider:
+      {interFileDependencies: true, workspaceDiagnostics: true}}),
+    replies: {'textDocument/references': [At(REFERRING)]},
+    hold: ['workspace/diagnostic'],
+    notify: [
+      {method: 'textDocument/publishDiagnostics',
+        params: {uri: 'file://' .. REPORTED,
+          diagnostics: [ErrorAt(0, 'elsewhere')]}},
+      {method: 'textDocument/publishDiagnostics',
+        params: {uri: 'file://' .. t.SRC, diagnostics: [report]}}],
+  }, ['int one;']))
+  assert_true(t.WaitFor(() =>
+    !sign_getplaced('%', {group: 'lsp'})[0].signs->empty()),
+    'a sign should be placed')
+  defer chdir(getcwd())
+  chdir(fnamemodify(t.SRC, ':h'))
+
+  def Names(): list<string>
+    return getqflist()->mapnew((_, e) => bufname(e.bufnr))
+  enddef
+  # Vim itself shortens the names when it fills a quickfix buffer left from an
+  # earlier list.
+  def WipeListBuffer()
+    execute 'bwipe!' getqflist({qfbufnr: 0}).qfbufnr
+  enddef
+  LspDiag
+  assert_equal('Xsrc_related.c', Names()->get(1, ''))
+  WipeListBuffer()
+  LspWorkspaceDiag
+  assert_true(index(Names(), 'Xsrc_reported.c') >= 0,
+    'the names: ' .. string(Names()))
+  WipeListBuffer()
+  setqflist([], 'f')
+  LspReferences
+  assert_true(t.WaitFor(() => len(getqflist()) == 1),
+    'the reference should be listed')
+  assert_equal(['Xsrc_referring.c'], Names())
+  cfirst
+  assert_equal('Xsrc_referring.c', bufname('%'))
+enddef
+
 # An error at the start of line "line", the way a server reports it.
 def ErrorAt(line: number, message: string): dict<any>
   return {range: {start: {line: line, character: 0},

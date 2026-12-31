@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.071'
+const VERSION = '0.2.072'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0
@@ -2051,7 +2051,7 @@ def LocationItems(result: any, encoding: string): list<dict<any>>
     var lnum = start->get('line', 0) + 1
     var text = lines[path]->get(lnum - 1, '')
     items->add({
-      filename: path,
+      filename: util.OpenName(path),
       lnum: lnum,
       col: util.ColFromLsp(text, start->get('character', 0), encoding),
       text: loc->get('text', text->trim()),
@@ -2216,7 +2216,7 @@ export def TagFunc(pattern: string, flags: string, _info: dict<any>): any
   # A line number on its own would stop in the first column.
   return items->mapnew((_, it) => ({
     name: pattern,
-    filename: util.OpenName(it.filename),
+    filename: it.filename,
     cmd: printf('call cursor(%d, %d)', it.lnum, it.col),
   }))
 enddef

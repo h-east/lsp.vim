@@ -690,7 +690,7 @@ def RelatedEntries(item: dict<any>, encoding: string): list<dict<any>>
     var lnum = start->get('line', 0) + 1
     var line = util.FileLines(path)->get(lnum - 1, '')
     out->add({
-      filename: path,
+      filename: util.OpenName(path),
       lnum: lnum,
       col: util.ColFromLsp(line, start->get('character', 0), encoding),
       text: '  ' .. related->get('message', '')->substitute('\n', ' ', 'g'),
@@ -736,7 +736,7 @@ def EntriesOf(path: string, bufnr: number, item: dict<any>,
   endif
   var source = item->get('source', '')
   var entries = [{
-    filename: path,
+    filename: util.OpenName(path),
     lnum: lnum,
     col: col,
     type: Kind(item).qf,
