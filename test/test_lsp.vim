@@ -2579,6 +2579,25 @@ def g:Test_a_jump_can_open_a_window_of_its_own()
   assert_equal(1, winnr('$'), 'in the window it was already in')
 enddef
 
+def g:Test_a_jump_updates_the_status_line()
+  assert_true(t.StartServer({
+    capabilities: Offering({definitionProvider: true}),
+    replies: {'textDocument/definition': {uri: 'file://' .. t.SRC,
+      range: {start: {line: 2, character: 4},
+        end: {line: 2, character: 9}}}},
+  }, ['int one;', 'int two;', 'int three;']))
+
+  defer execute('set laststatus& statusline&')
+  set laststatus=2 statusline=%l
+  cursor(1, 5)
+  redraw
+  const ROW = win_screenpos(0)[0] + winheight(0)
+  assert_equal('1', screenstring(ROW, 1))
+  LspDefinition
+  assert_true(t.WaitFor(() => line('.') == 3), 'the cursor should move')
+  assert_equal('3', screenstring(ROW, 1))
+enddef
+
 def g:Test_the_status_names_the_version()
   const LINES = execute('LspStatus')->split("\n")
     ->filter((_, l) => l =~ '^lsp\.vim ')

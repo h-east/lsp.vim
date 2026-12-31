@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.067'
+const VERSION = '0.2.068'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0
@@ -2129,6 +2129,8 @@ def JumpTo(method: string, provider: string, what: string, mods: string)
       loc->get('range', {})->get('start', {}), cl.encoding)
     cursor(lnum, col)
     normal! zv
+    # A callback that moves the cursor leaves the status line as it was.
+    redrawstatus
   })
 enddef
 
