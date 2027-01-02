@@ -2,7 +2,7 @@ vim9script
 
 # LSP client for Vim - the places in a file that lead somewhere
 # Author: Hirohito Higashi <h.east.727@gmail.com>
-# Created: 2026 Aug 27
+# Created: 2026-08-27
 
 import './util.vim'
 

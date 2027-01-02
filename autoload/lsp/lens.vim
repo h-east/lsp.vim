@@ -2,7 +2,7 @@ vim9script
 
 # LSP client for Vim - what the server reports about a line, above it
 # Author: Hirohito Higashi <h.east.727@gmail.com>
-# Created: 2026 Aug 23
+# Created: 2026-08-23
 
 import './util.vim'
 

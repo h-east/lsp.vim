@@ -2,7 +2,7 @@ vim9script
 
 # LSP client for Vim - showing what a server reports about a buffer
 # Author: Hirohito Higashi <h.east.727@gmail.com>
-# Created: 2026 Aug 22
+# Created: 2026-08-22
 
 import autoload './util.vim'
 

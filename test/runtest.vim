@@ -3,7 +3,7 @@ vim9script
 # Runs every Test_ function in test/test_*.vim and reports what failed.
 # Started by test/run, which is what to use.
 # Author: Hirohito Higashi <h.east.727@gmail.com>
-# Created: 2026 Aug 22
+# Created: 2026-08-22
 
 const HERE = expand('<sfile>:p:h')
 
