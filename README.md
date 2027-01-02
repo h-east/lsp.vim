@@ -413,5 +413,4 @@ This plugin is developed with the support of AI (Claude).
 
 ## License
 
-Same terms as Vim itself: the Vim license, in `LICENSE` here and under
-`:help license`.
+The Vim license, see [LICENSE](LICENSE).
