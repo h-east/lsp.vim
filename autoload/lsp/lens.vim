@@ -1,8 +1,8 @@
 vim9script
 
 # LSP client for Vim - what the server reports about a line, above it
-# Maintainer: Hirohito Higashi <h.east.727@gmail.com>
-# Latest Change: 2026 Aug 22
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 23
 
 import './util.vim'
 

@@ -1,8 +1,8 @@
 vim9script
 
 # LSP client for Vim - conversions between Vim and LSP representations
-# Maintainer: Hirohito Higashi <h.east.727@gmail.com>
-# Latest Change: 2026 Aug 21
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 22
 
 # Characters that may appear in a URI path without being escaped.
 const UNRESERVED = '[A-Za-z0-9\-._~/]'

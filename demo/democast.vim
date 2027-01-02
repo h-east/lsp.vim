@@ -1,6 +1,9 @@
 vim9script
+
 # What democast plays.  Read both by the recording script, to learn what to
 # open, and by Vim itself, as the vimrc for the session.
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Sep 03
 #
 #   ~/.vim/plugged/democast.vim/bin/democast
 #

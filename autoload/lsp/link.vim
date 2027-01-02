@@ -1,8 +1,8 @@
 vim9script
 
 # LSP client for Vim - the places in a file that lead somewhere
-# Maintainer: Hirohito Higashi <h.east.727@gmail.com>
-# Latest Change: 2026 Aug 27
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 27
 
 import './util.vim'
 

@@ -1,8 +1,8 @@
 vim9script
 
 # LSP client for Vim - the folds a server works out from the syntax
-# Maintainer: Hirohito Higashi <h.east.727@gmail.com>
-# Latest Change: 2026 Aug 22
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 22
 
 # 'foldexpr' is asked about one line at a time and often, so what every line
 # answers is worked out once and looked up after that.

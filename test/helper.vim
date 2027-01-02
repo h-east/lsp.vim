@@ -1,5 +1,8 @@
 vim9script
+
 # What the tests use to drive a server of their own.
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 22
 
 const HERE = expand('<sfile>:p:h')
 const SCENARIO = HERE .. '/Xscenario.json'

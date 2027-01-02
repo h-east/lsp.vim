@@ -1,8 +1,8 @@
 vim9script
 
 # LSP client for Vim - growing the selection the way the file is built
-# Maintainer: Hirohito Higashi <h.east.727@gmail.com>
-# Latest Change: 2026 Aug 27
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 27
 
 import './util.vim'
 

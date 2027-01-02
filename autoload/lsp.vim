@@ -1,8 +1,8 @@
 vim9script
 
 # LSP client for Vim - server registry, document synchronization, features
-# Maintainer: Hirohito Higashi <h.east.727@gmail.com>
-# Latest Change: 2026 Aug 21
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 22
 
 import autoload './lsp/client.vim' as lspclient
 import autoload './lsp/diag.vim'
@@ -15,7 +15,7 @@ import autoload './lsp/select.vim'
 import autoload './lsp/semtok.vim'
 import autoload './lsp/util.vim'
 
-const VERSION = '0.2.072'
+const VERSION = '0.2.073'
 
 # Values of the "textDocumentSync" server capability.
 const SYNC_NONE = 0

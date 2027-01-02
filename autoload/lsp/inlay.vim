@@ -1,8 +1,8 @@
 vim9script
 
 # LSP client for Vim - the names and types a server fills in for the reader
-# Maintainer: Hirohito Higashi <h.east.727@gmail.com>
-# Latest Change: 2026 Aug 22
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 22
 
 import './util.vim'
 

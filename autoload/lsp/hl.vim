@@ -1,8 +1,8 @@
 vim9script
 
 # LSP client for Vim - marking the other places a symbol is used
-# Maintainer: Hirohito Higashi <h.east.727@gmail.com>
-# Latest Change: 2026 Aug 21
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 22
 
 import './util.vim'
 

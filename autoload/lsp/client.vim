@@ -1,8 +1,8 @@
 vim9script
 
 # LSP client for Vim - one server process and the JSON-RPC traffic to it
-# Maintainer: Hirohito Higashi <h.east.727@gmail.com>
-# Latest Change: 2026 Aug 21
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 22
 #
 # Vim itself frames the messages and matches responses to requests when the
 # channel is opened in "lsp" mode, see |language-server-protocol|.  What is

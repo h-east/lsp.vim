@@ -1,8 +1,8 @@
 vim9script noclear
 
 # LSP client for Vim
-# Maintainer: Hirohito Higashi <h.east.727@gmail.com>
-# Latest Change: 2026 Aug 21
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 22
 #
 # Install it with a plugin manager (Plug 'h-east/lsp.vim') or as an optional
 # package loaded with "packadd! lsp.vim", and describe the servers to use in

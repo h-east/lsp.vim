@@ -1,8 +1,8 @@
 vim9script
 
 # LSP client for Vim - the highlighting a server works out from what it parsed
-# Maintainer: Hirohito Higashi <h.east.727@gmail.com>
-# Latest Change: 2026 Aug 23
+# Author: Hirohito Higashi <h.east.727@gmail.com>
+# Created: 2026 Aug 23
 
 import './util.vim'
 
